@@ -6,11 +6,9 @@ import {
   Paper,
   Typography,
   Stack,
-  Divider,
   Link,
 } from "@mui/material";
 import LoginForm from "../components/LoginForm";
-import SocialLoginButtons from "../components/SocialLoginButtons";
 import { AuthResponse } from "../../../types/auth.types";
 import BrandLogo from "@/components/branding/BrandLogo";
 
@@ -126,31 +124,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             <LoginForm
               onSuccess={handleSuccess}
               onForgotPasswordClick={handleGoToForgotPassword}
-            />
-
-            {/* Separador 'o continuar con' */}
-            <Box
-              sx={{
-                width: "100%",
-                display: "flex",
-                alignItems: "center",
-                gap: 2,
-              }}
-            >
-              <Divider sx={{ flexGrow: 1, borderColor: "divider" }} />
-              <Typography
-                variant="caption"
-                sx={{ color: "text.secondary", fontSize: "0.8125rem" }}
-              >
-                o continuar con
-              </Typography>
-              <Divider sx={{ flexGrow: 1, borderColor: "divider" }} />
-            </Box>
-
-            {/* Social Logins */}
-            <SocialLoginButtons
-              onGoogleClick={() => console.log("Iniciar con Google")}
-              onFacebookClick={() => console.log("Iniciar con Facebook")}
             />
 
             {/* Link a Registro */}
