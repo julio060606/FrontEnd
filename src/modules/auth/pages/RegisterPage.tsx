@@ -6,11 +6,9 @@ import {
   Paper,
   Typography,
   Stack,
-  Divider,
   Link,
 } from "@mui/material";
 import RegisterForm from "../components/RegisterForm";
-import SocialLoginButtons from "../components/SocialLoginButtons";
 import BrandLogo from "@/components/branding/BrandLogo";
 
 export const RegisterPage: React.FC = () => {
@@ -90,31 +88,6 @@ export const RegisterPage: React.FC = () => {
                 tus vuelos en vivo y recibir alertas inteligentes.
               </Typography>
             </Stack>
-
-            {/* Social Logins */}
-            <SocialLoginButtons
-              onGoogleClick={() => console.log("Registrarse con Google")}
-              onFacebookClick={() => console.log("Registrarse con Facebook")}
-            />
-
-            {/* Separador */}
-            <Box
-              sx={{
-                width: "100%",
-                display: "flex",
-                alignItems: "center",
-                gap: 2,
-              }}
-            >
-              <Divider sx={{ flexGrow: 1, borderColor: "divider" }} />
-              <Typography
-                variant="caption"
-                sx={{ color: "text.secondary", fontSize: "0.8125rem" }}
-              >
-                o regístrate con tu correo
-              </Typography>
-              <Divider sx={{ flexGrow: 1, borderColor: "divider" }} />
-            </Box>
 
             {/* Formulario de Registro */}
             <RegisterForm onSuccess={handleSuccess} />
