@@ -21,8 +21,17 @@ import FlightNotificationToggles from '../components/FlightNotificationToggles';
 import { trackerService } from '../../../services/trackerService';
 import { FlightTrackDetail } from '../../../types/tracker.types';
 
+const getTodayIsoDate = (): string => {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
 export const FlightTrackerPage: React.FC = () => {
   const { flightId: routeFlightId } = useParams<{ flightId: string }>();
+  const defaultDate = getTodayIsoDate();
   const [flightData, setFlightData] = useState<FlightTrackDetail | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [snackbarOpen, setSnackbarOpen] = useState<boolean>(false);
@@ -30,7 +39,7 @@ export const FlightTrackerPage: React.FC = () => {
 
   const fetchTrackData = async (
     flightNum: string = routeFlightId || 'LA2010',
-    date: string = new Date().toLocaleDateString('es-PE', { day: '2-digit', month: 'short', year: 'numeric' })
+    date: string = defaultDate
   ) => {
     try {
       setIsLoading(true);
@@ -84,6 +93,7 @@ export const FlightTrackerPage: React.FC = () => {
             {/* Buscador de Vuelo */}
             <FlightTrackerSearch
               initialFlightNumber={routeFlightId || 'LA2010'}
+              initialDate={defaultDate}
               onSearch={handleSearch}
               isLoading={isLoading}
             />

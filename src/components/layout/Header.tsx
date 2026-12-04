@@ -39,6 +39,7 @@ import { NavLink, useNavigate } from 'react-router-dom';
 import BrandLogo from '@/components/branding/BrandLogo';
 import { authService } from '@/services/authService';
 import { tripService, UserTrip } from '@/services/tripService';
+import { resolveAirlineBookingUrl } from '@/services/flightDetailService';
 
 export interface HeaderProps {
   onLoginClick?: () => void;
@@ -347,6 +348,19 @@ export const Header = ({ onLoginClick }: HeaderProps) => {
                 const formattedDate = depDate && !isNaN(depDate.getTime())
                   ? depDate.toLocaleDateString('es-PE', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
                   : '';
+                const departureDateIso =
+                  typeof trip.flight?.departureTime === 'string' && /^\d{4}-\d{2}-\d{2}/.test(trip.flight.departureTime)
+                    ? trip.flight.departureTime.slice(0, 10)
+                    : depDate && !isNaN(depDate.getTime())
+                    ? depDate.toISOString().split('T')[0]
+                    : undefined;
+                const airlineBookingUrl = resolveAirlineBookingUrl({
+                  airlineCode: trip.flight?.airline?.iataCode || trip.flight?.airline?.code,
+                  airlineName: trip.flight?.airline?.name,
+                  originIata: trip.flight?.origin?.iataCode,
+                  destinationIata: trip.flight?.destination?.iataCode,
+                  departureDate: departureDateIso,
+                });
 
                 return (
                   <Card key={trip.tripId} variant="outlined" sx={{ borderRadius: 2, position: 'relative' }}>
@@ -395,6 +409,34 @@ export const Header = ({ onLoginClick }: HeaderProps) => {
                           {trip.notes}
                         </Typography>
                       )}
+
+                      <Box sx={{ mt: 1.5 }}>
+                        <Button
+                          component="a"
+                          href={airlineBookingUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          variant="contained"
+                          color="primary"
+                          size="small"
+                          fullWidth
+                          endIcon={
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+                              <polyline points="15 3 21 3 21 9"></polyline>
+                              <line x1="10" y1="14" x2="21" y2="3"></line>
+                            </svg>
+                          }
+                          sx={{
+                            py: 0.9,
+                            fontWeight: 700,
+                            fontSize: '0.85rem',
+                            borderRadius: 1,
+                          }}
+                        >
+                          Ir al sitio de la aerolínea
+                        </Button>
+                      </Box>
                     </CardContent>
                   </Card>
                 );
