@@ -12,6 +12,8 @@ import FlightDetailPage from './modules/flights/pages/FlightDetailPage';
 import CompareFlightsPage from './modules/compare/pages/CompareFlightsPage';
 import FlightTrackerPage from './modules/tracker/pages/FlightTrackerPage';
 import LoginPage, { RegisterPage, ForgotPasswordPage } from './modules/auth';
+import { MyTripsPage } from './modules/trips';
+import { ProfilePage } from './modules/profile';
 
 // Inicialización de React Query Client
 const queryClient = new QueryClient({
@@ -50,7 +52,11 @@ export const App: React.FC = () => {
             <Route path="/tracker/:flightId" element={<FlightTrackerPage />} />
             <Route path="/status" element={<Navigate to="/tracker" replace />} />
 
-            {/* 6. Autenticación */}
+            {/* 6. Mis Vuelos y Perfil */}
+            <Route path="/mis-vuelos" element={<MyTripsPage />} />
+            <Route path="/perfil" element={<ProfilePage />} />
+
+            {/* 7. Autenticación */}
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   Box,
@@ -11,15 +11,26 @@ import {
   Skeleton,
   Snackbar,
   Alert,
+  Paper,
+  Button,
+  Chip,
 } from '@mui/material';
+import CheckCircleIcon from '@mui/icons-material/CheckCircle';
+import NotificationsActiveIcon from '@mui/icons-material/NotificationsActive';
+import BoltIcon from '@mui/icons-material/Bolt';
+import LockOpenIcon from '@mui/icons-material/LockOpen';
+import EmailOutlinedIcon from '@mui/icons-material/EmailOutlined';
+import SmsOutlinedIcon from '@mui/icons-material/SmsOutlined';
 import FlightDetailHeader from '../components/FlightDetailHeader';
 import FlightAmenitiesAndPolicies from '../components/FlightAmenitiesAndPolicies';
 import FareSummary from '../components/FareSummary';
 import AlternativeFlights from '../components/AlternativeFlights';
 import { flightDetailService } from '../../../services/flightDetailService';
-import { tripService } from '../../../services/tripService';
+import { tripService, UserTrip } from '../../../services/tripService';
 import { authService } from '../../../services/authService';
 import { FlightDetail, AlternativeFlight } from '../../../types/flightDetail.types';
+import { StripePaymentModal, SimulateEventModal } from '../../trips';
+import { AlertsInboxDrawer } from '../../alerts';
 
 export interface FlightDetailPageProps {
   flightId?: string;
@@ -35,10 +46,36 @@ export const FlightDetailPage: React.FC<FlightDetailPageProps> = ({
   const activeFlightId = routeFlightId || propFlightId || 'la-2045-detail';
 
   const [flight, setFlight] = useState<FlightDetail | null>(null);
+  const [matchingTrip, setMatchingTrip] = useState<UserTrip | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [paymentModalOpen, setPaymentModalOpen] = useState<boolean>(false);
+  const [simulatorOpen, setSimulatorOpen] = useState<boolean>(false);
+  const [alertsDrawerOpen, setAlertsDrawerOpen] = useState<boolean>(false);
+
   const [snackbarOpen, setSnackbarOpen] = useState<boolean>(false);
   const [snackbarMessage, setSnackbarMessage] = useState<string>('');
   const [snackbarSeverity, setSnackbarSeverity] = useState<'success' | 'info' | 'warning' | 'error'>('success');
+
+  const syncMatchingTrip = useCallback(async (loadedFlight?: FlightDetail | null) => {
+    if (!authService.isAuthenticated()) {
+      setMatchingTrip(null);
+      return;
+    }
+    try {
+      const trips = await tripService.getUserTrips();
+      const targetId = loadedFlight?.id || activeFlightId;
+      const targetNumber = loadedFlight?.flightNumber;
+      const found = trips.find(
+        (t) =>
+          t.flight?.flightId === targetId ||
+          t.flight?.flightId === activeFlightId ||
+          (targetNumber && t.flight?.flightNumber === targetNumber)
+      );
+      setMatchingTrip(found || null);
+    } catch {
+      // ignore trip sync failure
+    }
+  }, [activeFlightId]);
 
   useEffect(() => {
     let isMounted = true;
@@ -49,6 +86,7 @@ export const FlightDetailPage: React.FC<FlightDetailPageProps> = ({
         const data = await flightDetailService.getFlightDetailById(activeFlightId);
         if (isMounted) {
           setFlight(data);
+          await syncMatchingTrip(data);
         }
       } catch (error) {
         console.error('Error al cargar detalle del vuelo:', error);
@@ -64,7 +102,19 @@ export const FlightDetailPage: React.FC<FlightDetailPageProps> = ({
     return () => {
       isMounted = false;
     };
-  }, [activeFlightId]);
+  }, [activeFlightId, syncMatchingTrip]);
+
+  useEffect(() => {
+    const handleTripsChange = () => {
+      syncMatchingTrip(flight);
+    };
+    window.addEventListener('chasquifly:trips-change', handleTripsChange);
+    window.addEventListener('chasquifly:auth-change', handleTripsChange);
+    return () => {
+      window.removeEventListener('chasquifly:trips-change', handleTripsChange);
+      window.removeEventListener('chasquifly:auth-change', handleTripsChange);
+    };
+  }, [flight, syncMatchingTrip]);
 
   const handleSelectAlternative = (alt: AlternativeFlight) => {
     navigate(`/flights/${alt.id}`);
@@ -92,6 +142,7 @@ export const FlightDetailPage: React.FC<FlightDetailPageProps> = ({
     try {
       const flightLabel = flight ? `${flight.flightNumber} (${flight.originIata} ➔ ${flight.destinationIata})` : 'Vuelo';
       await tripService.saveTrip(activeFlightId, `Vuelo guardado: ${flightLabel}`);
+      await syncMatchingTrip(flight);
       setSnackbarMessage(`¡${flightLabel} guardado en Mis Viajes exitosamente!`);
       setSnackbarSeverity('success');
       setSnackbarOpen(true);
@@ -102,6 +153,19 @@ export const FlightDetailPage: React.FC<FlightDetailPageProps> = ({
       setSnackbarOpen(true);
     }
   };
+
+  const handleActivatePersonalizedTracking = () => {
+    if (!authService.isAuthenticated()) {
+      navigate('/login');
+      return;
+    }
+    setPaymentModalOpen(true);
+  };
+
+  const flightLabel = flight
+    ? `${flight.flightNumber} (${flight.originIata} ➔ ${flight.destinationIata})`
+    : 'Vuelo';
+  const isTrackingActive = matchingTrip?.personalizedTracking === true;
 
   return (
     <Box sx={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', bgcolor: 'background.default' }}>
@@ -155,10 +219,128 @@ export const FlightDetailPage: React.FC<FlightDetailPageProps> = ({
             <Stack spacing={4}>
               {/* Layout Superior: Detalles + Resumen de Tarifa */}
               <Grid container spacing={{ xs: 3, lg: 4 }} alignItems="flex-start">
-                {/* Columna Izquierda: Información de Vuelo & Políticas */}
+                {/* Columna Izquierda: Información de Vuelo, Seguimiento Personalizado & Políticas */}
                 <Grid item xs={12} lg={7.5} xl={8}>
                   <Stack spacing={3}>
                     <FlightDetailHeader flight={flight} />
+
+                    {/* Tarjeta de Seguimiento Personalizado en Tiempo Real */}
+                    <Paper
+                      elevation={0}
+                      sx={{
+                        p: { xs: 2.5, sm: 3 },
+                        borderRadius: 4,
+                        border: 1,
+                        borderColor: isTrackingActive ? 'success.main' : 'divider',
+                        bgcolor: 'background.paper',
+                        boxShadow: '0px 4px 20px rgba(0, 0, 0, 0.05)',
+                      }}
+                    >
+                      <Stack spacing={2}>
+                        <Stack
+                          direction={{ xs: 'column', sm: 'row' }}
+                          justifyContent="space-between"
+                          alignItems={{ xs: 'flex-start', sm: 'center' }}
+                          spacing={1}
+                        >
+                          <Stack direction="row" spacing={1} alignItems="center">
+                            <NotificationsActiveIcon color={isTrackingActive ? 'success' : 'primary'} />
+                            <Typography variant="h4" fontWeight={800} color="secondary.main">
+                              Seguimiento Personalizado en Tiempo Real
+                            </Typography>
+                          </Stack>
+
+                          {isTrackingActive ? (
+                            <Chip
+                              color="success"
+                              icon={<CheckCircleIcon />}
+                              label="Seguimiento en Tiempo Real Activo"
+                              sx={{ fontWeight: 700 }}
+                            />
+                          ) : (
+                            <Chip
+                              color="primary"
+                              variant="outlined"
+                              label="$5.00 USD · Pago único"
+                              sx={{ fontWeight: 700 }}
+                            />
+                          )}
+                        </Stack>
+
+                        {isTrackingActive && matchingTrip ? (
+                          <>
+                            <Alert severity="success" sx={{ borderRadius: 2 }}>
+                              <Typography variant="body2" fontWeight={600}>
+                                {matchingTrip.trackingInfoMessage ||
+                                  'Tu seguimiento personalizado está activo. Recibirás alertas inmediatas por correo y SMS.'}
+                              </Typography>
+                              {(matchingTrip.notifyEmail || matchingTrip.notifyPhone) && (
+                                <Stack direction="row" spacing={2.5} flexWrap="wrap" sx={{ mt: 1 }}>
+                                  {matchingTrip.notifyEmail && (
+                                    <Stack direction="row" spacing={0.5} alignItems="center">
+                                      <EmailOutlinedIcon fontSize="small" />
+                                      <Typography variant="caption" fontWeight={700}>
+                                        {matchingTrip.notifyEmail}
+                                      </Typography>
+                                    </Stack>
+                                  )}
+                                  {matchingTrip.notifyPhone && (
+                                    <Stack direction="row" spacing={0.5} alignItems="center">
+                                      <SmsOutlinedIcon fontSize="small" />
+                                      <Typography variant="caption" fontWeight={700}>
+                                        {matchingTrip.notifyPhone}
+                                      </Typography>
+                                    </Stack>
+                                  )}
+                                </Stack>
+                              )}
+                            </Alert>
+
+                            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
+                              <Button
+                                variant="outlined"
+                                color="primary"
+                                startIcon={<NotificationsActiveIcon />}
+                                onClick={() => setAlertsDrawerOpen(true)}
+                                sx={{ fontWeight: 700, borderRadius: 2 }}
+                              >
+                                Ver alertas
+                              </Button>
+                              <Button
+                                variant="contained"
+                                color="secondary"
+                                startIcon={<BoltIcon />}
+                                onClick={() => setSimulatorOpen(true)}
+                                sx={{ fontWeight: 700, borderRadius: 2 }}
+                              >
+                                Simular evento en tiempo real
+                              </Button>
+                            </Stack>
+                          </>
+                        ) : (
+                          <>
+                            <Typography variant="body2" color="text.secondary">
+                              {matchingTrip?.trackingInfoMessage ||
+                                'Adquiere el seguimiento personalizado por $5.00 USD para recibir notificaciones instantáneas por Email y SMS ante cambios de puerta, embarque, demoras o cancelaciones.'}
+                            </Typography>
+
+                            <Box>
+                              <Button
+                                variant="contained"
+                                color="primary"
+                                size="large"
+                                startIcon={<LockOpenIcon />}
+                                onClick={handleActivatePersonalizedTracking}
+                                sx={{ fontWeight: 700, borderRadius: 2 }}
+                              >
+                                Activar Seguimiento Personalizado ($5.00 USD)
+                              </Button>
+                            </Box>
+                          </>
+                        )}
+                      </Stack>
+                    </Paper>
+
                     <FlightAmenitiesAndPolicies items={flight.amenitiesAndPolicies} />
                   </Stack>
                 </Grid>
@@ -186,6 +368,55 @@ export const FlightDetailPage: React.FC<FlightDetailPageProps> = ({
           )}
         </Container>
       </Box>
+
+      {/* Modal de Pago Stripe ($5.00 USD) */}
+      <StripePaymentModal
+        open={paymentModalOpen}
+        onClose={() => setPaymentModalOpen(false)}
+        tripId={matchingTrip?.tripId}
+        flightId={matchingTrip ? undefined : flight?.id || activeFlightId}
+        flightLabel={flightLabel}
+        initialPhone={matchingTrip?.notifyPhone}
+        onActivated={(res) => {
+          syncMatchingTrip(flight);
+          setSnackbarMessage(res.notificationMessage || '¡Seguimiento en tiempo real activado!');
+          setSnackbarSeverity('success');
+          setSnackbarOpen(true);
+        }}
+      />
+
+      {/* Modal Simular Evento */}
+      {matchingTrip && (
+        <SimulateEventModal
+          open={simulatorOpen}
+          onClose={() => setSimulatorOpen(false)}
+          tripId={matchingTrip.tripId}
+          flightLabel={flightLabel}
+          onSimulated={(msg) => {
+            setSnackbarMessage(msg);
+            setSnackbarSeverity('success');
+            setSnackbarOpen(true);
+          }}
+          onPaymentRequired={() => {
+            setSimulatorOpen(false);
+            setPaymentModalOpen(true);
+          }}
+        />
+      )}
+
+      {/* Drawer Alertas del Vuelo */}
+      {matchingTrip && (
+        <AlertsInboxDrawer
+          open={alertsDrawerOpen}
+          onClose={() => setAlertsDrawerOpen(false)}
+          tripId={matchingTrip.tripId}
+          tripLabel={flightLabel}
+          onSimulateEventClick={() => {
+            setAlertsDrawerOpen(false);
+            setSimulatorOpen(true);
+          }}
+        />
+      )}
 
       {/* Feedback Snackbar */}
       <Snackbar

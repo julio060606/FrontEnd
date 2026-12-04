@@ -1,7 +1,7 @@
-import { useState, useEffect } from 'react';
-import axios from 'axios';
+import { useState, useEffect, useCallback } from 'react';
 import {
   AppBar,
+  Badge,
   Box,
   Button,
   Container,
@@ -15,6 +15,7 @@ import {
   ListItemIcon,
   Stack,
   Toolbar,
+  Tooltip,
   useMediaQuery,
   useTheme,
   Menu,
@@ -25,8 +26,8 @@ import {
   DialogContent,
   DialogActions,
   CircularProgress,
-  Card,
-  CardContent,
+  Snackbar,
+  Alert,
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import MenuIcon from '@mui/icons-material/Menu';
@@ -34,12 +35,15 @@ import AccountCircleIcon from '@mui/icons-material/AccountCircle';
 import FlightTakeoffIcon from '@mui/icons-material/FlightTakeoff';
 import ExitToAppIcon from '@mui/icons-material/ExitToApp';
 import BookmarkBorderIcon from '@mui/icons-material/BookmarkBorder';
-import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
+import NotificationsNoneIcon from '@mui/icons-material/NotificationsNone';
+import PersonOutlineIcon from '@mui/icons-material/PersonOutline';
 import { NavLink, useNavigate } from 'react-router-dom';
 import BrandLogo from '@/components/branding/BrandLogo';
 import { authService } from '@/services/authService';
 import { tripService, UserTrip } from '@/services/tripService';
-import { resolveAirlineBookingUrl } from '@/services/flightDetailService';
+import { alertService } from '@/services/alertService';
+import { TripCard, StripePaymentModal, SimulateEventModal } from '@/modules/trips';
+import { AlertsInboxDrawer } from '@/modules/alerts';
 
 export interface HeaderProps {
   onLoginClick?: () => void;
@@ -51,22 +55,45 @@ const navItems = [
   { label: 'Buscar vuelos', to: '/flights' },
   { label: 'Comparar vuelos', to: '/compare' },
   { label: 'Live Tracker', to: '/tracker' },
+  { label: 'Mis Vuelos', to: '/mis-vuelos' },
 ];
 
 export const Header = ({ onLoginClick }: HeaderProps) => {
   const theme = useTheme();
+  const navigate = useNavigate();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const [currentUser, setCurrentUser] = useState(() => authService.getCurrentUser());
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
   const [tripsModalOpen, setTripsModalOpen] = useState(false);
-  const [userTrips, setUserTrips] = useState<any[]>([]);
+  const [userTrips, setUserTrips] = useState<UserTrip[]>([]);
   const [loadingTrips, setLoadingTrips] = useState(false);
+
+  const [unreadCount, setUnreadCount] = useState<number>(0);
+  const [alertsDrawerOpen, setAlertsDrawerOpen] = useState<boolean>(false);
+  const [drawerTrip, setDrawerTrip] = useState<UserTrip | null>(null);
+  const [paymentModalTrip, setPaymentModalTrip] = useState<UserTrip | null>(null);
+  const [simulatorTrip, setSimulatorTrip] = useState<UserTrip | null>(null);
+  const [snackbar, setSnackbar] = useState<{ open: boolean; message: string; severity: 'success' | 'info' }>({
+    open: false,
+    message: '',
+    severity: 'success',
+  });
+
+  const refreshUnreadCount = useCallback(async () => {
+    if (!authService.isAuthenticated()) {
+      setUnreadCount(0);
+      return;
+    }
+    const count = await alertService.getUnreadCount();
+    setUnreadCount(count);
+  }, []);
 
   useEffect(() => {
     const syncUser = () => {
       setCurrentUser(authService.getCurrentUser());
+      refreshUnreadCount();
     };
     const handleOpenLogin = () => {
       if (onLoginClick) onLoginClick();
@@ -77,12 +104,24 @@ export const Header = ({ onLoginClick }: HeaderProps) => {
         setUserTrips(trips);
       }
     };
+    const handleAlertsChange = () => {
+      refreshUnreadCount();
+    };
+
+    refreshUnreadCount();
 
     window.addEventListener('storage', syncUser);
     window.addEventListener('focus', syncUser);
     window.addEventListener('chasquifly:auth-change', syncUser);
     window.addEventListener('chasquifly:open-login', handleOpenLogin);
     window.addEventListener('chasquifly:trips-change', handleTripsChange);
+    window.addEventListener('chasquifly:alerts-change', handleAlertsChange);
+
+    const pollInterval = window.setInterval(() => {
+      if (document.visibilityState === 'visible' && authService.isAuthenticated()) {
+        refreshUnreadCount();
+      }
+    }, 30000);
 
     return () => {
       window.removeEventListener('storage', syncUser);
@@ -90,8 +129,10 @@ export const Header = ({ onLoginClick }: HeaderProps) => {
       window.removeEventListener('chasquifly:auth-change', syncUser);
       window.removeEventListener('chasquifly:open-login', handleOpenLogin);
       window.removeEventListener('chasquifly:trips-change', handleTripsChange);
+      window.removeEventListener('chasquifly:alerts-change', handleAlertsChange);
+      window.clearInterval(pollInterval);
     };
-  }, [tripsModalOpen, onLoginClick]);
+  }, [tripsModalOpen, onLoginClick, refreshUnreadCount]);
 
   const handleOpenUserMenu = (event: React.MouseEvent<HTMLElement>) => {
     setAnchorEl(event.currentTarget);
@@ -104,6 +145,7 @@ export const Header = ({ onLoginClick }: HeaderProps) => {
   const handleLogout = () => {
     authService.logout();
     setCurrentUser(null);
+    setUnreadCount(0);
     handleCloseUserMenu();
   };
 
@@ -125,10 +167,17 @@ export const Header = ({ onLoginClick }: HeaderProps) => {
   const handleDeleteTrip = async (tripId: string) => {
     try {
       await tripService.deleteTrip(tripId);
-      setUserTrips((prev) => prev.filter((t: any) => t.tripId !== tripId));
+      setUserTrips((prev) => prev.filter((t) => t.tripId !== tripId));
     } catch (e) {
       console.error('Error al eliminar viaje:', e);
     }
+  };
+
+  const formatTripLabel = (trip: UserTrip): string => {
+    const fn = trip.flight?.flightNumber || 'Vuelo';
+    const orig = trip.flight?.origin?.iataCode || '';
+    const dest = trip.flight?.destination?.iataCode || '';
+    return orig && dest ? `${fn} (${orig} ➔ ${dest})` : fn;
   };
 
   const closeDrawer = () => setMobileOpen(false);
@@ -211,6 +260,27 @@ export const Header = ({ onLoginClick }: HeaderProps) => {
           <Stack direction="row" spacing={1} alignItems="center">
             {currentUser ? (
               <>
+                <Tooltip title="Notificaciones de vuelo">
+                  <IconButton
+                    aria-label="Abrir notificaciones"
+                    onClick={() => {
+                      setDrawerTrip(null);
+                      setAlertsDrawerOpen(true);
+                    }}
+                    sx={{
+                      color: 'secondary.main',
+                      border: '1px solid',
+                      borderColor: 'divider',
+                      borderRadius: 2,
+                      mr: 0.5,
+                    }}
+                  >
+                    <Badge badgeContent={unreadCount} color="error" max={99}>
+                      <NotificationsNoneIcon />
+                    </Badge>
+                  </IconButton>
+                </Tooltip>
+
                 <Button
                   onClick={handleOpenUserMenu}
                   variant="outlined"
@@ -232,7 +302,7 @@ export const Header = ({ onLoginClick }: HeaderProps) => {
                   anchorEl={anchorEl}
                   open={Boolean(anchorEl)}
                   onClose={handleCloseUserMenu}
-                  PaperProps={{ sx: { minWidth: 220, borderRadius: 2, mt: 1, boxShadow: 3 } }}
+                  PaperProps={{ sx: { minWidth: 240, borderRadius: 2, mt: 1, boxShadow: 3 } }}
                 >
                   <Box sx={{ px: 2, py: 1.5 }}>
                     <Typography variant="subtitle2" fontWeight={700}>
@@ -243,11 +313,35 @@ export const Header = ({ onLoginClick }: HeaderProps) => {
                     </Typography>
                   </Box>
                   <Divider />
-                  <MenuItem onClick={handleOpenTrips} sx={{ py: 1.25 }}>
+                  <MenuItem
+                    onClick={() => {
+                      handleCloseUserMenu();
+                      navigate('/mis-vuelos');
+                    }}
+                    sx={{ py: 1.25 }}
+                  >
                     <ListItemIcon>
                       <FlightTakeoffIcon fontSize="small" color="primary" />
                     </ListItemIcon>
-                    <Typography variant="body2" fontWeight={600}>Mis Viajes Guardados</Typography>
+                    <Typography variant="body2" fontWeight={600}>Mis Vuelos</Typography>
+                  </MenuItem>
+                  <MenuItem onClick={handleOpenTrips} sx={{ py: 1.25 }}>
+                    <ListItemIcon>
+                      <BookmarkBorderIcon fontSize="small" color="secondary" />
+                    </ListItemIcon>
+                    <Typography variant="body2" fontWeight={600}>Vista rápida de Viajes</Typography>
+                  </MenuItem>
+                  <MenuItem
+                    onClick={() => {
+                      handleCloseUserMenu();
+                      navigate('/perfil');
+                    }}
+                    sx={{ py: 1.25 }}
+                  >
+                    <ListItemIcon>
+                      <PersonOutlineIcon fontSize="small" color="secondary" />
+                    </ListItemIcon>
+                    <Typography variant="body2" fontWeight={600}>Mi Perfil y Celular SMS</Typography>
                   </MenuItem>
                   <Divider />
                   <MenuItem onClick={handleLogout} sx={{ py: 1.25, color: 'error.main' }}>
@@ -309,7 +403,7 @@ export const Header = ({ onLoginClick }: HeaderProps) => {
         </Toolbar>
       </Container>
 
-      {/* Modal de Mis Viajes Guardados */}
+      {/* Modal rápido de Mis Viajes Guardados */}
       <Dialog
         open={tripsModalOpen}
         onClose={() => setTripsModalOpen(false)}
@@ -343,113 +437,100 @@ export const Header = ({ onLoginClick }: HeaderProps) => {
             </Box>
           ) : (
             <Stack spacing={2} sx={{ py: 1 }}>
-              {userTrips.map((trip: any) => {
-                const depDate = trip.flight?.departureTime ? new Date(trip.flight.departureTime) : null;
-                const formattedDate = depDate && !isNaN(depDate.getTime())
-                  ? depDate.toLocaleDateString('es-PE', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
-                  : '';
-                const departureDateIso =
-                  typeof trip.flight?.departureTime === 'string' && /^\d{4}-\d{2}-\d{2}/.test(trip.flight.departureTime)
-                    ? trip.flight.departureTime.slice(0, 10)
-                    : depDate && !isNaN(depDate.getTime())
-                    ? depDate.toISOString().split('T')[0]
-                    : undefined;
-                const airlineBookingUrl = resolveAirlineBookingUrl({
-                  airlineCode: trip.flight?.airline?.iataCode || trip.flight?.airline?.code,
-                  airlineName: trip.flight?.airline?.name,
-                  originIata: trip.flight?.origin?.iataCode,
-                  destinationIata: trip.flight?.destination?.iataCode,
-                  departureDate: departureDateIso,
-                });
-
-                return (
-                  <Card key={trip.tripId} variant="outlined" sx={{ borderRadius: 2, position: 'relative' }}>
-                    <CardContent sx={{ pb: '14px !important' }}>
-                      <Stack direction="row" justifyContent="space-between" alignItems="center">
-                        <Stack direction="row" spacing={1} alignItems="center">
-                          <Typography variant="subtitle1" fontWeight={800} color="secondary.main">
-                            {trip.flight?.flightNumber || 'Vuelo'}
-                          </Typography>
-                          {trip.flight?.airline?.name && (
-                            <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 600 }}>
-                              · {trip.flight.airline.name}
-                            </Typography>
-                          )}
-                        </Stack>
-                        <Stack direction="row" spacing={1} alignItems="center">
-                          {trip.flight?.basePrice && (
-                            <Typography variant="subtitle2" fontWeight={800} color="primary.main">
-                              USD ${trip.flight.basePrice}
-                            </Typography>
-                          )}
-                          <IconButton
-                            size="small"
-                            color="error"
-                            onClick={() => handleDeleteTrip(trip.tripId)}
-                            title="Eliminar de Mis Viajes"
-                            sx={{ p: 0.5 }}
-                          >
-                            <DeleteOutlineIcon fontSize="small" />
-                          </IconButton>
-                        </Stack>
-                      </Stack>
-
-                      <Typography variant="body2" color="text.primary" fontWeight={600} sx={{ mt: 0.75 }}>
-                        {trip.flight?.origin?.city || 'Origen'} ({trip.flight?.origin?.iataCode}) ➔ {trip.flight?.destination?.city || 'Destino'} ({trip.flight?.destination?.iataCode})
-                      </Typography>
-
-                      {formattedDate && (
-                        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25 }}>
-                          Salida: {formattedDate}
-                        </Typography>
-                      )}
-
-                      {trip.notes && (
-                        <Typography variant="caption" color="text.secondary" sx={{ mt: 0.75, display: 'block', fontStyle: 'italic', bgcolor: 'background.default', p: 0.5, borderRadius: 1 }}>
-                          {trip.notes}
-                        </Typography>
-                      )}
-
-                      <Box sx={{ mt: 1.5 }}>
-                        <Button
-                          component="a"
-                          href={airlineBookingUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          variant="contained"
-                          color="primary"
-                          size="small"
-                          fullWidth
-                          endIcon={
-                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
-                              <polyline points="15 3 21 3 21 9"></polyline>
-                              <line x1="10" y1="14" x2="21" y2="3"></line>
-                            </svg>
-                          }
-                          sx={{
-                            py: 0.9,
-                            fontWeight: 700,
-                            fontSize: '0.85rem',
-                            borderRadius: 1,
-                          }}
-                        >
-                          Ir al sitio de la aerolínea
-                        </Button>
-                      </Box>
-                    </CardContent>
-                  </Card>
-                );
-              })}
+              {userTrips.map((trip) => (
+                <TripCard
+                  key={trip.tripId}
+                  trip={trip}
+                  compact
+                  onActivateTracking={(t) => {
+                    if (!authService.isAuthenticated()) {
+                      setTripsModalOpen(false);
+                      navigate('/login');
+                      return;
+                    }
+                    setPaymentModalTrip(t);
+                  }}
+                  onViewAlerts={(t) => {
+                    setDrawerTrip(t);
+                    setAlertsDrawerOpen(true);
+                  }}
+                  onSimulateEvent={(t) => setSimulatorTrip(t)}
+                  onDeleteTrip={handleDeleteTrip}
+                />
+              ))}
             </Stack>
           )}
         </DialogContent>
-        <DialogActions sx={{ px: 3, py: 2 }}>
+        <DialogActions sx={{ px: 3, py: 2, justifyContent: 'space-between' }}>
+          <Button
+            onClick={() => {
+              setTripsModalOpen(false);
+              navigate('/mis-vuelos');
+            }}
+            variant="outlined"
+            color="secondary"
+            sx={{ borderRadius: 1.5, fontWeight: 700 }}
+          >
+            Abrir página Mis Vuelos
+          </Button>
           <Button onClick={() => setTripsModalOpen(false)} variant="contained" color="primary" sx={{ borderRadius: 1.5 }}>
-            Entendido
+            Cerrar
           </Button>
         </DialogActions>
       </Dialog>
+
+      {/* Bandeja de alertas (global o filtrada por viaje) */}
+      <AlertsInboxDrawer
+        open={alertsDrawerOpen}
+        onClose={() => {
+          setAlertsDrawerOpen(false);
+          setDrawerTrip(null);
+        }}
+        tripId={drawerTrip?.tripId}
+        tripLabel={drawerTrip ? formatTripLabel(drawerTrip) : undefined}
+        onSimulateEventClick={() => {
+          const target = drawerTrip;
+          setAlertsDrawerOpen(false);
+          if (target) setSimulatorTrip(target);
+        }}
+      />
+
+      {/* Modal de pago Stripe */}
+      <StripePaymentModal
+        open={Boolean(paymentModalTrip)}
+        onClose={() => setPaymentModalTrip(null)}
+        tripId={paymentModalTrip?.tripId}
+        flightId={paymentModalTrip?.flight?.flightId}
+        flightLabel={paymentModalTrip ? formatTripLabel(paymentModalTrip) : undefined}
+        initialPhone={paymentModalTrip?.notifyPhone}
+        onActivated={async (res) => {
+          const trips = await tripService.getUserTrips();
+          setUserTrips(trips);
+          setSnackbar({
+            open: true,
+            message: res.notificationMessage || '¡Seguimiento en tiempo real activado!',
+            severity: 'success',
+          });
+        }}
+      />
+
+      {/* Modal Simular Evento */}
+      {simulatorTrip && (
+        <SimulateEventModal
+          open={Boolean(simulatorTrip)}
+          onClose={() => setSimulatorTrip(null)}
+          tripId={simulatorTrip.tripId}
+          flightLabel={formatTripLabel(simulatorTrip)}
+          onSimulated={(msg) => {
+            setSnackbar({ open: true, message: msg, severity: 'success' });
+          }}
+          onPaymentRequired={() => {
+            const target = simulatorTrip;
+            setSimulatorTrip(null);
+            setPaymentModalTrip(target);
+          }}
+        />
+      )}
 
       <Drawer
         anchor="right"
@@ -488,14 +569,34 @@ export const Header = ({ onLoginClick }: HeaderProps) => {
             </ListItem>
           ))}
           {currentUser && (
-            <ListItem disablePadding sx={{ mb: 0.75 }}>
-              <ListItemButton
-                onClick={() => { closeDrawer(); handleOpenTrips(); }}
-                sx={{ borderRadius: 1.5, color: 'primary.main' }}
-              >
-                <ListItemText primary="Mis Viajes Guardados" primaryTypographyProps={{ fontWeight: 700 }} />
-              </ListItemButton>
-            </ListItem>
+            <>
+              <ListItem disablePadding sx={{ mb: 0.75 }}>
+                <ListItemButton
+                  onClick={() => {
+                    closeDrawer();
+                    setDrawerTrip(null);
+                    setAlertsDrawerOpen(true);
+                  }}
+                  sx={{ borderRadius: 1.5, color: 'secondary.main' }}
+                >
+                  <ListItemText
+                    primary={`Alertas (${unreadCount} sin leer)`}
+                    primaryTypographyProps={{ fontWeight: 700 }}
+                  />
+                </ListItemButton>
+              </ListItem>
+              <ListItem disablePadding sx={{ mb: 0.75 }}>
+                <ListItemButton
+                  onClick={() => {
+                    closeDrawer();
+                    navigate('/perfil');
+                  }}
+                  sx={{ borderRadius: 1.5, color: 'primary.main' }}
+                >
+                  <ListItemText primary="Mi Perfil y Celular SMS" primaryTypographyProps={{ fontWeight: 700 }} />
+                </ListItemButton>
+              </ListItem>
+            </>
           )}
         </List>
 
@@ -506,7 +607,10 @@ export const Header = ({ onLoginClick }: HeaderProps) => {
               variant="outlined"
               color="error"
               fullWidth
-              onClick={() => { closeDrawer(); handleLogout(); }}
+              onClick={() => {
+                closeDrawer();
+                handleLogout();
+              }}
               sx={{ fontWeight: 700, borderRadius: 1.5 }}
             >
               Cerrar sesión
@@ -539,6 +643,21 @@ export const Header = ({ onLoginClick }: HeaderProps) => {
           )}
         </Box>
       </Drawer>
+
+      <Snackbar
+        open={snackbar.open}
+        autoHideDuration={4000}
+        onClose={() => setSnackbar((prev) => ({ ...prev, open: false }))}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+      >
+        <Alert
+          onClose={() => setSnackbar((prev) => ({ ...prev, open: false }))}
+          severity={snackbar.severity}
+          sx={{ width: '100%', borderRadius: 2 }}
+        >
+          {snackbar.message}
+        </Alert>
+      </Snackbar>
     </AppBar>
   );
 };
