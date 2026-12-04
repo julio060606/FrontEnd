@@ -1,5 +1,5 @@
 import React from 'react';
-import { Chip, ChipProps } from '@mui/material';
+import { Chip } from '@mui/material';
 import { LiveFlightStatus } from '../../../types/liveBoard.types';
 
 export interface StatusChipProps {
@@ -7,37 +7,93 @@ export interface StatusChipProps {
   delayMinutes?: number;
 }
 
-interface StatusChipConfig {
-  color: ChipProps['color'];
+export interface StatusBadgeStyle {
   label: string;
+  bgColor: string;
+  textColor: string;
+  dotColor: string;
 }
 
-const getStatusChipConfig = (
+export const getStatusBadgeStyle = (
   status: LiveFlightStatus,
   delayMinutes?: number,
-): StatusChipConfig => {
+): StatusBadgeStyle => {
   switch (status) {
+    case 'ON_TIME':
+      return {
+        label: 'A tiempo',
+        bgColor: '#DCFCE7',
+        textColor: '#15803D',
+        dotColor: '#15803D',
+      };
+    case 'SCHEDULED':
+      return {
+        label: 'Programado',
+        bgColor: '#DBEAFE',
+        textColor: '#1D4ED8',
+        dotColor: '#1D4ED8',
+      };
     case 'BOARDING':
-      return { color: 'info', label: 'Embarcando' };
+      return {
+        label: 'Embarcando',
+        bgColor: '#FEF3C7',
+        textColor: '#B45309',
+        dotColor: '#D97706',
+      };
+    case 'DEPARTED':
+    case 'IN_FLIGHT':
+      return {
+        label: 'En vuelo',
+        bgColor: '#DBEAFE',
+        textColor: '#1D4ED8',
+        dotColor: '#2563EB',
+      };
     case 'DELAYED':
       return {
-        color: 'warning',
         label: delayMinutes ? `Demorado +${delayMinutes} min` : 'Demorado',
+        bgColor: '#FFEDD5',
+        textColor: '#C2410C',
+        dotColor: '#EA580C',
+      };
+    case 'LANDED':
+      return {
+        label: 'Aterrizado',
+        bgColor: '#DCFCE7',
+        textColor: '#15803D',
+        dotColor: '#16A34A',
       };
     case 'CANCELLED':
-      return { color: 'error', label: 'Cancelado' };
-    case 'LANDED':
-      return { color: 'success', label: 'Aterrizado' };
-    case 'SCHEDULED':
+      return {
+        label: 'Cancelado',
+        bgColor: '#FEE2E2',
+        textColor: '#B91C1C',
+        dotColor: '#DC2626',
+      };
     default:
-      return { color: 'success', label: 'A tiempo' };
+      return {
+        label: 'Programado',
+        bgColor: '#DBEAFE',
+        textColor: '#1D4ED8',
+        dotColor: '#1D4ED8',
+      };
   }
 };
 
 export const StatusChip: React.FC<StatusChipProps> = ({ status, delayMinutes }) => {
-  const { color, label } = getStatusChipConfig(status, delayMinutes);
+  const style = getStatusBadgeStyle(status, delayMinutes);
 
-  return <Chip color={color} label={label} size="small" />;
+  return (
+    <Chip
+      label={style.label}
+      size="small"
+      sx={{
+        bgcolor: style.bgColor,
+        color: style.textColor,
+        fontWeight: 700,
+        fontSize: '0.75rem',
+      }}
+    />
+  );
 };
 
 export default StatusChip;
