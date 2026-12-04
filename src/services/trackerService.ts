@@ -1,6 +1,7 @@
 import axios from 'axios';
 import {
   FlightChronologyEvent,
+  FlightChronologyEventStatus,
   FlightStatusType,
   FlightTrackDetail,
 } from '../types/tracker.types';
@@ -89,6 +90,138 @@ export const getFlightStatusDisplay = (
   }
 };
 
+const formatTimeHHmm = (date: Date | null): string => {
+  if (!date || isNaN(date.getTime())) return '--:--';
+  const formatted = date.toLocaleTimeString('es-PE', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+  return formatted.startsWith('24:') ? `00:${formatted.slice(3)}` : formatted;
+};
+
+export interface BuildChronologyParams {
+  flightNumber: string;
+  airlineName: string;
+  originName: string;
+  originIata: string;
+  destinationName: string;
+  destinationCity: string;
+  destinationIata: string;
+  departureDate: Date | null;
+  arrivalDate: Date | null;
+  terminal?: string;
+  gate?: string;
+  status: FlightStatusType;
+}
+
+const getChronologyStepStatuses = (
+  status: FlightStatusType,
+): [
+  FlightChronologyEventStatus,
+  FlightChronologyEventStatus,
+  FlightChronologyEventStatus,
+  FlightChronologyEventStatus,
+  FlightChronologyEventStatus,
+] => {
+  switch (status) {
+    case 'SCHEDULED':
+    case 'ON_TIME':
+      return ['current', 'upcoming', 'upcoming', 'upcoming', 'upcoming'];
+    case 'BOARDING':
+      return ['completed', 'current', 'upcoming', 'upcoming', 'upcoming'];
+    case 'IN_FLIGHT':
+    case 'DEPARTED':
+      return ['completed', 'completed', 'completed', 'current', 'upcoming'];
+    case 'DELAYED':
+      return ['completed', 'completed', 'completed', 'delayed', 'upcoming'];
+    case 'LANDED':
+      return ['completed', 'completed', 'completed', 'completed', 'completed'];
+    case 'CANCELLED':
+      return ['cancelled', 'cancelled', 'cancelled', 'cancelled', 'cancelled'];
+    default:
+      return ['current', 'upcoming', 'upcoming', 'upcoming', 'upcoming'];
+  }
+};
+
+/**
+ * Construye dinámicamente los 5 hitos de la cronología de un vuelo real
+ * (Check-in -2h, Embarque -40m, Salida programada, Despegue/Estado en ruta y Llegada estimada).
+ */
+export const buildFlightChronology = ({
+  flightNumber,
+  airlineName,
+  originName,
+  originIata,
+  destinationName,
+  destinationCity,
+  destinationIata,
+  departureDate,
+  arrivalDate,
+  terminal,
+  gate,
+  status,
+}: BuildChronologyParams): FlightChronologyEvent[] => {
+  const hasValidDep = Boolean(departureDate && !isNaN(departureDate.getTime()));
+  const checkInDate = hasValidDep ? new Date(departureDate!.getTime() - 120 * 60_000) : null;
+  const boardingDate = hasValidDep ? new Date(departureDate!.getTime() - 40 * 60_000) : null;
+
+  const checkInTime = formatTimeHHmm(checkInDate);
+  const boardingTime = formatTimeHHmm(boardingDate);
+  const departureTime = formatTimeHHmm(departureDate);
+  const arrivalTime = formatTimeHHmm(arrivalDate);
+
+  const normalizedTerminal =
+    terminal && terminal.trim() && terminal.trim().toLowerCase() !== 'por confirmar'
+      ? terminal.trim()
+      : 'T1';
+  const normalizedGate =
+    gate && gate.trim() && gate.trim().toLowerCase() !== 'por confirmar'
+      ? gate.trim()
+      : 'por asignar';
+
+  const [checkInStatus, boardingStatus, departureStatus, takeoffStatus, arrivalStatus] =
+    getChronologyStepStatuses(status);
+
+  return [
+    {
+      id: 'evt-checkin',
+      time: checkInTime,
+      title: 'Check-in abierto',
+      description: `Mostrador y maletas en ${originName} (${originIata}) · Terminal ${normalizedTerminal}.`,
+      status: checkInStatus,
+    },
+    {
+      id: 'evt-boarding',
+      time: boardingTime,
+      title: 'Embarque iniciado',
+      description: `Llamado por grupos en puerta ${normalizedGate}.`,
+      status: boardingStatus,
+    },
+    {
+      id: 'evt-departure',
+      time: departureTime,
+      title: 'Salida programada',
+      description: `Cierre de compuertas del vuelo ${flightNumber} (${airlineName}).`,
+      status: departureStatus,
+    },
+    {
+      id: 'evt-takeoff',
+      time: departureTime,
+      title: 'Despegue / Estado en ruta',
+      description: `Vuelo ${flightNumber} rumbo a ${destinationCity} (${destinationIata}).`,
+      status: takeoffStatus,
+    },
+    {
+      id: 'evt-arrival',
+      time: arrivalTime,
+      title: 'Llegada estimada',
+      description: `Arribo programado a ${destinationName} (${destinationIata}).`,
+      status: arrivalStatus,
+    },
+  ];
+};
+
 export const trackerService = {
   /**
    * Consulta el estado de seguimiento real de un vuelo desde el backend Spring Boot / AirLabs API.
@@ -175,12 +308,8 @@ export const trackerService = {
         altitudeFormatted = 'En tierra (Programado)';
       }
 
-      const depTimeFormatted = hasValidDep
-        ? depDate!.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' })
-        : '--:--';
-      const arrTimeFormatted = hasValidArr
-        ? arrDate!.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' })
-        : '--:--';
+      const depTimeFormatted = formatTimeHHmm(depDate);
+      const arrTimeFormatted = formatTimeHHmm(arrDate);
 
       const dateFormatted = hasValidDep
         ? depDate!.toLocaleDateString('es-PE', {
@@ -222,57 +351,25 @@ export const trackerService = {
         ? `${Math.floor(durationMinutes / 60)}h ${durationMinutes % 60}min`
         : '—';
 
-      const chronology: FlightChronologyEvent[] = [
-        {
-          id: 'evt-1',
-          time: depTimeFormatted,
-          title: 'Registro y Check-in',
-          description: `Operado por ${airlineName} en ${originAirportName}.`,
-          status: status === 'CANCELLED' ? 'upcoming' : 'completed',
-        },
-        {
-          id: 'evt-2',
-          time: depTimeFormatted,
-          title: gate !== 'Por confirmar' ? `Embarque en Puerta ${gate}` : 'Embarque en puerta asignada',
-          description:
-            status === 'CANCELLED'
-              ? 'Embarque cancelado.'
-              : status === 'BOARDING'
-              ? 'Embarque de pasajeros en curso.'
-              : status === 'IN_FLIGHT' || status === 'LANDED'
-              ? 'Embarque finalizado.'
-              : 'Puerta sujeta a confirmación del aeropuerto.',
-          status:
-            status === 'BOARDING'
-              ? 'current'
-              : status === 'IN_FLIGHT' || status === 'LANDED'
-              ? 'completed'
-              : 'upcoming',
-        },
-        {
-          id: 'evt-3',
-          time: depTimeFormatted,
-          title: 'Despegue',
-          description: `Salida desde ${originCity} (${originIata}).`,
-          status:
-            status === 'IN_FLIGHT' || status === 'LANDED'
-              ? 'completed'
-              : status === 'DELAYED'
-              ? 'current'
-              : 'upcoming',
-        },
-        {
-          id: 'evt-4',
-          time: arrTimeFormatted,
-          title: `Aterrizaje en ${destinationCity}`,
-          description: `Llegada a ${destinationAirportName} (${destinationIata}).`,
-          status: status === 'LANDED' ? 'completed' : status === 'IN_FLIGHT' ? 'current' : 'upcoming',
-        },
-      ];
+      const resolvedFlightNumber = f.flightNumber || cleanFlightNumber;
+      const chronology = buildFlightChronology({
+        flightNumber: resolvedFlightNumber,
+        airlineName,
+        originName: originAirportName,
+        originIata,
+        destinationName: destinationAirportName,
+        destinationCity,
+        destinationIata,
+        departureDate: hasValidDep ? depDate : null,
+        arrivalDate: hasValidArr ? arrDate : null,
+        terminal: f.terminal ? String(f.terminal) : undefined,
+        gate: f.gate ? String(f.gate) : undefined,
+        status,
+      });
 
       return {
         id: String(f.flightId || f.id || cleanFlightNumber),
-        flightNumber: f.flightNumber || cleanFlightNumber,
+        flightNumber: resolvedFlightNumber,
         airline: {
           id: typeof f.airline === 'object' ? f.airline?.id || airlineCode : airlineCode,
           name: airlineName,

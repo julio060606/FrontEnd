@@ -274,7 +274,10 @@ export const FlightTrackerPage: React.FC = () => {
                 </Box>
 
                 {/* Cronología e Historial de Eventos */}
-                <FlightChronology events={flightData.chronology} />
+                <FlightChronology
+                  events={flightData.chronology}
+                  flightStatus={flightData.status}
+                />
 
                 {/* Configuración de Alertas y Notificaciones */}
                 <FlightNotificationToggles
