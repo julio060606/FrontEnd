@@ -126,6 +126,16 @@ export const FlightTrackerSearch: React.FC<FlightTrackerSearchProps> = ({
               value={date}
               onChange={(e) => setDate(e.target.value)}
               size="medium"
+              inputProps={{
+                onClick: (e: React.MouseEvent<HTMLInputElement>) => {
+                  try {
+                    e.currentTarget.showPicker?.();
+                  } catch {
+                    // Algunos navegadores no permiten showPicker programático
+                  }
+                },
+                style: { cursor: 'pointer' },
+              }}
               InputProps={{
                 startAdornment: (
                   <InputAdornment position="start">
