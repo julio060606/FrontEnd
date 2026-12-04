@@ -119,13 +119,17 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = ({
   // Helper para calcular precio mínimo según aerolínea
   const getMinPriceForAirline = (airlineName: string): string | null => {
     if (!availableFlights || availableFlights.length === 0) return null;
-    const sel = airlineName.toLowerCase();
-    const matching = availableFlights.filter(
-      (f) =>
-        f.airline.name.toLowerCase().includes(sel) ||
-        sel.includes(f.airline.name.toLowerCase()) ||
-        (f.airline.code && sel.includes(f.airline.code.toLowerCase()))
-    );
+    const sel = airlineName.trim().toLowerCase();
+    const matching = availableFlights.filter((f) => {
+      const flightName = (f.airline?.name || '').trim().toLowerCase();
+      const flightCode = (f.airline?.code || f.airline?.iataCode || '').trim().toLowerCase();
+      return (
+        flightName === sel ||
+        flightName.includes(sel) ||
+        sel.includes(flightName) ||
+        (Boolean(flightCode) && flightCode === sel)
+      );
+    });
     if (matching.length === 0) return null;
     const min = Math.min(...matching.map((f) => f.price));
     return `desde ${currencySymbol} ${min % 1 === 0 ? min : min.toFixed(2)}`;
@@ -140,20 +144,25 @@ export const FilterSidebar: React.FC<FilterSidebarProps> = ({
     return `desde ${currencySymbol} ${min % 1 === 0 ? min : min.toFixed(2)}`;
   };
 
-  // Opciones de aerolíneas disponibles
+  // Opciones dinámicas de aerolíneas únicas presentes en rawFlights (locales + Duffel API)
   const airlineOptions = React.useMemo(() => {
     if (availableFlights && availableFlights.length > 0) {
-      const map = new Map<string, string>();
+      const uniqueAirlines = new Map<string, string>();
       availableFlights.forEach((f) => {
-        if (f.airline?.name && !map.has(f.airline.name)) {
-          map.set(f.airline.name, f.airline.name);
+        const rawName = f.airline?.name?.trim();
+        if (!rawName) return;
+        const normalizedKey = rawName.toLowerCase();
+        if (!uniqueAirlines.has(normalizedKey)) {
+          uniqueAirlines.set(normalizedKey, rawName);
         }
       });
-      if (map.size > 0) {
-        return Array.from(map.values()).map((name) => ({
-          name,
-          price: getMinPriceForAirline(name),
-        }));
+      if (uniqueAirlines.size > 0) {
+        return Array.from(uniqueAirlines.values())
+          .sort((a, b) => a.localeCompare(b, 'es'))
+          .map((name) => ({
+            name,
+            price: getMinPriceForAirline(name),
+          }));
       }
     }
     return [
