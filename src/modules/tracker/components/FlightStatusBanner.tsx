@@ -6,12 +6,15 @@ import {
   Divider,
 } from '@mui/material';
 import { FlightTrackDetail } from '../../../types/tracker.types';
+import { getStatusBadgeStyle } from '../../live-board/components/StatusChip';
 
 export interface FlightStatusBannerProps {
   flight: FlightTrackDetail;
 }
 
 export const FlightStatusBanner: React.FC<FlightStatusBannerProps> = ({ flight }) => {
+  const badgeStyle = getStatusBadgeStyle(flight.status);
+
   return (
     <Box
       sx={{
@@ -59,13 +62,13 @@ export const FlightStatusBanner: React.FC<FlightStatusBannerProps> = ({ flight }
       </Stack>
 
       {/* Badges de Estado en Tiempo Real */}
-      <Stack direction="row" spacing={1} alignItems="center">
-        {/* Status Chip (En vuelo) */}
+      <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+        {/* Status Badge dinámico según estado real AirLabs */}
         <Box
           sx={{
             px: 1.5,
             py: 0.75,
-            bgcolor: '#DCFCE7',
+            bgcolor: badgeStyle.bgColor,
             borderRadius: '100px',
             display: 'inline-flex',
             alignItems: 'center',
@@ -76,23 +79,23 @@ export const FlightStatusBanner: React.FC<FlightStatusBannerProps> = ({ flight }
             sx={{
               width: 8,
               height: 8,
-              bgcolor: '#15803D',
+              bgcolor: badgeStyle.dotColor,
               borderRadius: '50%',
             }}
           />
           <Typography
             variant="caption"
             sx={{
-              color: '#15803D',
+              color: badgeStyle.textColor,
               fontWeight: 700,
               fontSize: '0.8125rem',
             }}
           >
-            {flight.statusLabel}
+            {flight.statusLabel || badgeStyle.label}
           </Typography>
         </Box>
 
-        {/* Punctuality Chip (A tiempo) */}
+        {/* Punctuality Chip */}
         <Box
           sx={{
             px: 1.5,

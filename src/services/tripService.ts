@@ -39,6 +39,12 @@ export interface UserTrip {
   bookingReference?: string | null;
   notes?: string | null;
   createdAt?: string | null;
+  personalizedTracking?: boolean;
+  trackingStatus?: string;
+  trackingActivatedAt?: string | null;
+  notifyEmail?: string | null;
+  notifyPhone?: string | null;
+  trackingInfoMessage?: string | null;
 }
 
 export const tripService = {
@@ -50,11 +56,18 @@ export const tripService = {
     if (!token) return [];
 
     try {
-      const response = await axios.get<UserTrip[]>(`${API_BASE_URL}/trips`, {
+      const response = await axios.get<UserTrip[] | { data?: UserTrip[] }>(`${API_BASE_URL}/trips`, {
         headers: { Authorization: `Bearer ${token}` },
         timeout: 45000,
       });
-      return response.data || [];
+      const raw = response.data;
+      if (Array.isArray(raw)) {
+        return raw;
+      }
+      if (raw && Array.isArray(raw.data)) {
+        return raw.data;
+      }
+      return [];
     } catch (error) {
       console.warn('Error al obtener mis viajes de backend:', error);
       return [];

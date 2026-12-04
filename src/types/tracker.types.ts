@@ -1,6 +1,14 @@
 import { Airline } from './flight.types';
 
-export type FlightStatusType = 'SCHEDULED' | 'BOARDING' | 'DEPARTED' | 'IN_FLIGHT' | 'LANDED' | 'DELAYED' | 'CANCELLED';
+export type FlightStatusType =
+  | 'ON_TIME'
+  | 'SCHEDULED'
+  | 'BOARDING'
+  | 'DEPARTED'
+  | 'IN_FLIGHT'
+  | 'LANDED'
+  | 'DELAYED'
+  | 'CANCELLED';
 
 export interface FlightChronologyEvent {
   id: string;
