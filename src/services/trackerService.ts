@@ -1,13 +1,11 @@
 import axios from 'axios';
-import { FlightTrackDetail, FlightChronologyEvent } from '../types/tracker.types';
-import { MOCK_FLIGHT_TRACK } from '../mocks/trackerMocks';
+import {
+  FlightChronologyEvent,
+  FlightStatusType,
+  FlightTrackDetail,
+} from '../types/tracker.types';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080/api/v1';
-const USE_MOCKS = import.meta.env.VITE_USE_MOCKS === 'true';
-
-const simulateDelay = <T>(data: T, ms: number = 300): Promise<T> => {
-  return new Promise((resolve) => setTimeout(() => resolve(data), ms));
-};
 
 export interface AlertConfigurationRequest {
   tripId?: string;
@@ -24,28 +22,116 @@ export interface AlertConfigurationResponse {
   activeAlerts: number;
 }
 
+export class FlightTrackNotFoundError extends Error {
+  public readonly flightNumber: string;
+
+  constructor(flightNumber: string) {
+    super(`No se encontró información en vivo para el vuelo ${flightNumber}`);
+    this.name = 'FlightTrackNotFoundError';
+    this.flightNumber = flightNumber;
+  }
+}
+
+export const normalizeTrackerStatus = (rawStatus?: string): FlightStatusType => {
+  const normalized = (rawStatus || '').trim().toUpperCase();
+  switch (normalized) {
+    case 'ON_TIME':
+      return 'ON_TIME';
+    case 'SCHEDULED':
+      return 'SCHEDULED';
+    case 'BOARDING':
+      return 'BOARDING';
+    case 'DEPARTED':
+    case 'IN_FLIGHT':
+    case 'ACTIVE':
+    case 'EN_ROUTE':
+      return 'IN_FLIGHT';
+    case 'DELAYED':
+      return 'DELAYED';
+    case 'LANDED':
+      return 'LANDED';
+    case 'CANCELLED':
+    case 'CANCELED':
+      return 'CANCELLED';
+    default:
+      return 'SCHEDULED';
+  }
+};
+
+export const getFlightStatusDisplay = (
+  status: FlightStatusType,
+  delayMinutes?: number,
+): { statusLabel: string; punctualityLabel: string } => {
+  switch (status) {
+    case 'ON_TIME':
+      return { statusLabel: 'A tiempo', punctualityLabel: 'A tiempo' };
+    case 'SCHEDULED':
+      return { statusLabel: 'Programado', punctualityLabel: 'A tiempo' };
+    case 'BOARDING':
+      return { statusLabel: 'Embarcando', punctualityLabel: 'Puerta abierta' };
+    case 'DEPARTED':
+    case 'IN_FLIGHT':
+      return { statusLabel: 'En vuelo', punctualityLabel: 'En ruta' };
+    case 'DELAYED':
+      return {
+        statusLabel: 'Demorado',
+        punctualityLabel:
+          typeof delayMinutes === 'number' && delayMinutes > 0
+            ? `Demora de ${delayMinutes} min`
+            : 'Con demora',
+      };
+    case 'LANDED':
+      return { statusLabel: 'Aterrizado', punctualityLabel: 'Llegada completada' };
+    case 'CANCELLED':
+      return { statusLabel: 'Cancelado', punctualityLabel: 'Vuelo cancelado' };
+    default:
+      return { statusLabel: 'Programado', punctualityLabel: 'A tiempo' };
+  }
+};
+
 export const trackerService = {
   /**
-   * Consulta el estado de seguimiento de un vuelo por número y fecha desde el backend Spring Boot
+   * Consulta el estado de seguimiento real de un vuelo desde el backend Spring Boot / AirLabs API.
+   * Endpoint: GET /api/v1/flight-status/track/{flightNumber}?date=YYYY-MM-DD
    */
-  async trackFlight(flightNumber: string = 'LA2010', date?: string): Promise<FlightTrackDetail> {
-    const cleanFlightNumber = (flightNumber || 'LA2010').replace(/\s+/g, '').toUpperCase();
+  async trackFlight(flightNumber: string, date?: string): Promise<FlightTrackDetail> {
+    const cleanFlightNumber = (flightNumber || '').replace(/\s+/g, '').toUpperCase();
+    if (!cleanFlightNumber) {
+      throw new FlightTrackNotFoundError('');
+    }
+
+    const cleanDate = date && /^\d{4}-\d{2}-\d{2}$/.test(date.trim()) ? date.trim() : undefined;
 
     try {
-      const response = await axios.get<any>(`${API_BASE_URL}/flight-status/track/${cleanFlightNumber}`, {
-        timeout: 45000,
-      });
-      const f = response.data;
+      const response = await axios.get<any>(
+        `${API_BASE_URL}/flight-status/track/${encodeURIComponent(cleanFlightNumber)}`,
+        {
+          params: cleanDate ? { date: cleanDate } : undefined,
+          timeout: 45000,
+        },
+      );
 
-      const depDate = f.departureTime ? new Date(f.departureTime) : new Date();
-      const arrDate = f.arrivalTime ? new Date(f.arrivalTime) : new Date();
+      const f = response.data;
+      if (!f || (!f.flightNumber && !f.flightId && !f.id)) {
+        throw new FlightTrackNotFoundError(cleanFlightNumber);
+      }
+
+      const depDate = f.departureTime ? new Date(f.departureTime) : null;
+      const arrDate = f.arrivalTime ? new Date(f.arrivalTime) : null;
+      const hasValidDep = Boolean(depDate && !isNaN(depDate.getTime()));
+      const hasValidArr = Boolean(arrDate && !isNaN(arrDate.getTime()));
       const now = new Date();
 
-      const diffMs = depDate.getTime() - now.getTime();
-      const isUpcoming = diffMs > 0 && (f.status === 'SCHEDULED' || !f.status);
+      const status = normalizeTrackerStatus(f.status);
+      const delayMinutes = typeof f.delayMinutes === 'number' ? f.delayMinutes : undefined;
+      const { statusLabel, punctualityLabel } = getFlightStatusDisplay(status, delayMinutes);
+
+      const diffMs = hasValidDep ? depDate!.getTime() - now.getTime() : 0;
+      const isUpcoming =
+        hasValidDep && diffMs > 0 && (status === 'SCHEDULED' || status === 'ON_TIME');
 
       let timeUntilDeparture = '';
-      if (diffMs > 0) {
+      if (isUpcoming && diffMs > 0) {
         const days = Math.floor(diffMs / (1000 * 60 * 60 * 24));
         const hours = Math.floor((diffMs % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
         const minutes = Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60));
@@ -59,174 +145,210 @@ export const trackerService = {
       }
 
       let progressPercentage = 0;
-      let altitudeFormatted = 'En tierra (0 pies)';
+      let altitudeFormatted = 'En tierra';
       let speedFormatted = '0 km/h';
-      let statusLabel = 'Programado';
-      let punctualityLabel = 'A tiempo';
-      let status = f.status || 'SCHEDULED';
 
       if (status === 'BOARDING') {
-        progressPercentage = 8;
-        altitudeFormatted = `En tierra (Puerta ${f.gate || '12'})`;
-        speedFormatted = '0 km/h';
-        statusLabel = 'Embarcando';
-        punctualityLabel = 'A tiempo (Puerta abierta)';
+        progressPercentage = 10;
+        altitudeFormatted = f.gate ? `En tierra (Puerta ${f.gate})` : 'En tierra (Embarcando)';
       } else if (status === 'DELAYED') {
         progressPercentage = 0;
         altitudeFormatted = 'En tierra (Demorado)';
-        speedFormatted = '0 km/h';
-        statusLabel = 'Retrasado';
-        punctualityLabel = 'Demora estimada de 30 min';
-      } else if (status === 'DEPARTED' || status === 'IN_FLIGHT' || (!isUpcoming && now < arrDate && now >= depDate)) {
-        status = 'IN_FLIGHT';
-        const totalDurationMs = Math.max(arrDate.getTime() - depDate.getTime(), 1);
-        const elapsedMs = Math.max(now.getTime() - depDate.getTime(), 0);
-        progressPercentage = Math.min(Math.max(Math.round((elapsedMs / totalDurationMs) * 100), 12), 92);
-        altitudeFormatted = '33,000 pies (10,058 m)';
-        speedFormatted = '830 km/h (448 kts)';
-        statusLabel = 'En vuelo';
-        punctualityLabel = 'A tiempo en crucero';
-      } else if (now >= arrDate && !isUpcoming) {
-        status = 'LANDED';
+      } else if (status === 'CANCELLED') {
+        progressPercentage = 0;
+        altitudeFormatted = 'Vuelo cancelado';
+      } else if (status === 'IN_FLIGHT' || status === 'DEPARTED') {
+        if (hasValidDep && hasValidArr) {
+          const totalDurationMs = Math.max(arrDate!.getTime() - depDate!.getTime(), 1);
+          const elapsedMs = Math.max(now.getTime() - depDate!.getTime(), 0);
+          progressPercentage = Math.min(Math.max(Math.round((elapsedMs / totalDurationMs) * 100), 12), 92);
+        } else {
+          progressPercentage = 50;
+        }
+        altitudeFormatted = f.altitude ? `${f.altitude} m` : 'En crucero';
+        speedFormatted = f.speed ? `${f.speed} km/h` : 'En ruta';
+      } else if (status === 'LANDED') {
         progressPercentage = 100;
         altitudeFormatted = 'En pista (Aterrizado)';
-        speedFormatted = '0 km/h';
-        statusLabel = 'Aterrizado';
-        punctualityLabel = 'Llegada exitosa';
       } else {
-        // Scheduled / Upcoming
         progressPercentage = 0;
-        altitudeFormatted = 'En hangar / Plataforma';
-        speedFormatted = '0 km/h';
-        statusLabel = isUpcoming ? 'Programado' : 'A tiempo';
-        punctualityLabel = 'A tiempo';
+        altitudeFormatted = 'En tierra (Programado)';
       }
 
-      const depTimeFormatted = !isNaN(depDate.getTime())
-        ? depDate.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' })
-        : '08:00';
-      const arrTimeFormatted = !isNaN(arrDate.getTime())
-        ? arrDate.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' })
-        : '09:25';
+      const depTimeFormatted = hasValidDep
+        ? depDate!.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' })
+        : '--:--';
+      const arrTimeFormatted = hasValidArr
+        ? arrDate!.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' })
+        : '--:--';
 
-      const dateFormatted = !isNaN(depDate.getTime())
-        ? depDate.toLocaleDateString('es-PE', {
+      const dateFormatted = hasValidDep
+        ? depDate!.toLocaleDateString('es-PE', {
             weekday: 'short',
             day: 'numeric',
             month: 'short',
             year: 'numeric',
           })
-        : date || MOCK_FLIGHT_TRACK.dateFormatted;
+        : cleanDate || 'Fecha no especificada';
 
-      // Cronología dinámica basada en estado real
+      const airlineName =
+        typeof f.airline === 'string'
+          ? f.airline
+          : f.airline?.name || f.airlineName || 'Aerolínea';
+      const airlineCode =
+        typeof f.airline === 'object'
+          ? f.airline?.iataCode || f.airline?.code || cleanFlightNumber.slice(0, 2)
+          : cleanFlightNumber.slice(0, 2);
+
+      const originIata = f.origin?.iataCode || f.originIata || '—';
+      const originCity = f.origin?.city || f.originCity || originIata;
+      const originAirportName = f.origin?.name || `Aeropuerto ${originIata}`;
+      const destinationIata = f.destination?.iataCode || f.destinationIata || '—';
+      const destinationCity = f.destination?.city || f.destinationCity || destinationIata;
+      const destinationAirportName = f.destination?.name || `Aeropuerto ${destinationIata}`;
+
+      const gate = f.gate ? String(f.gate) : 'Por confirmar';
+      const terminal = f.terminal ? String(f.terminal) : 'Por confirmar';
+      const arrivalGate = f.arrivalGate ? String(f.arrivalGate) : 'Por confirmar';
+      const arrivalTerminal = f.arrivalTerminal ? String(f.arrivalTerminal) : 'Por confirmar';
+
+      const durationMinutes = typeof f.durationMinutes === 'number' && f.durationMinutes > 0
+        ? f.durationMinutes
+        : hasValidDep && hasValidArr
+        ? Math.max(Math.round((arrDate!.getTime() - depDate!.getTime()) / 60000), 0)
+        : 0;
+
+      const durationFormatted = durationMinutes > 0
+        ? `${Math.floor(durationMinutes / 60)}h ${durationMinutes % 60}min`
+        : '—';
+
       const chronology: FlightChronologyEvent[] = [
         {
           id: 'evt-1',
           time: depTimeFormatted,
-          title: 'Apertura de Mostradores y Check-in',
-          description: `Mostrador de ${f.airline?.name || 'la aerolínea'} activo en ${f.origin?.name || 'origen'}.`,
-          status: 'completed',
+          title: 'Registro y Check-in',
+          description: `Operado por ${airlineName} en ${originAirportName}.`,
+          status: status === 'CANCELLED' ? 'upcoming' : 'completed',
         },
         {
           id: 'evt-2',
           time: depTimeFormatted,
-          title: `Embarque en Puerta ${f.gate || '12'}`,
-          description: status === 'BOARDING' ? 'Embarque de pasajeros en curso.' : isUpcoming ? 'Embarque iniciará 45 min antes del vuelo.' : 'Embarque finalizado con éxito.',
-          status: status === 'BOARDING' ? 'current' : isUpcoming ? 'upcoming' : 'completed',
+          title: gate !== 'Por confirmar' ? `Embarque en Puerta ${gate}` : 'Embarque en puerta asignada',
+          description:
+            status === 'CANCELLED'
+              ? 'Embarque cancelado.'
+              : status === 'BOARDING'
+              ? 'Embarque de pasajeros en curso.'
+              : status === 'IN_FLIGHT' || status === 'LANDED'
+              ? 'Embarque finalizado.'
+              : 'Puerta sujeta a confirmación del aeropuerto.',
+          status:
+            status === 'BOARDING'
+              ? 'current'
+              : status === 'IN_FLIGHT' || status === 'LANDED'
+              ? 'completed'
+              : 'upcoming',
         },
         {
           id: 'evt-3',
           time: depTimeFormatted,
-          title: 'Despegue programado',
-          description: `Pista de despegue en ${f.origin?.city || 'Lima'}.`,
-          status: status === 'IN_FLIGHT' || status === 'LANDED' ? 'completed' : isUpcoming ? 'upcoming' : 'current',
+          title: 'Despegue',
+          description: `Salida desde ${originCity} (${originIata}).`,
+          status:
+            status === 'IN_FLIGHT' || status === 'LANDED'
+              ? 'completed'
+              : status === 'DELAYED'
+              ? 'current'
+              : 'upcoming',
         },
         {
           id: 'evt-4',
           time: arrTimeFormatted,
-          title: `Aterrizaje en ${f.destination?.city || 'Cusco'}`,
-          description: `Llegada a ${f.destination?.name || 'aeropuerto de destino'}.`,
-          status: status === 'LANDED' ? 'completed' : 'upcoming',
+          title: `Aterrizaje en ${destinationCity}`,
+          description: `Llegada a ${destinationAirportName} (${destinationIata}).`,
+          status: status === 'LANDED' ? 'completed' : status === 'IN_FLIGHT' ? 'current' : 'upcoming',
         },
       ];
 
       return {
-        ...MOCK_FLIGHT_TRACK,
-        id: f.flightId ? String(f.flightId) : MOCK_FLIGHT_TRACK.id,
+        id: String(f.flightId || f.id || cleanFlightNumber),
         flightNumber: f.flightNumber || cleanFlightNumber,
         airline: {
-          id: f.airline?.id || 1,
-          name: f.airline?.name || 'LATAM Airlines',
-          code: f.airline?.iataCode || 'LA',
-          iataCode: f.airline?.iataCode || 'LA',
+          id: typeof f.airline === 'object' ? f.airline?.id || airlineCode : airlineCode,
+          name: airlineName,
+          code: airlineCode,
+          iataCode: airlineCode,
           colorBadge: 'primary',
         },
-        aircraftModel: f.aircraftModel || (f.airline?.name?.includes('LATAM') ? 'Airbus A320-200' : 'Airbus A321neo'),
-        operatorName: f.airline?.name || 'LATAM Airlines',
+        aircraftModel: f.aircraftModel || 'Aeronave comercial',
+        operatorName: airlineName,
         status,
         statusLabel,
         punctualityLabel,
-        originIata: f.origin?.iataCode || 'LIM',
-        originCity: f.origin?.city || 'Lima',
-        originAirportName: f.origin?.name || 'Aeropuerto Internacional Jorge Chávez',
-        destinationIata: f.destination?.iataCode || 'CUZ',
-        destinationCity: f.destination?.city || 'Cusco',
-        destinationAirportName: f.destination?.name || 'Aeropuerto Alejandro Velasco Astete',
+        originIata,
+        originCity,
+        originAirportName,
+        destinationIata,
+        destinationCity,
+        destinationAirportName,
         scheduledDepartureTime: depTimeFormatted,
-        actualDepartureTime: depTimeFormatted,
+        actualDepartureTime: f.actualDepartureTime
+          ? new Date(f.actualDepartureTime).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' })
+          : depTimeFormatted,
         departureTerminalInfo: {
-          terminal: f.terminal || 'T1',
-          gate: f.gate || '12',
+          terminal,
+          gate,
         },
         scheduledArrivalTime: arrTimeFormatted,
-        estimatedArrivalTime: arrTimeFormatted,
+        estimatedArrivalTime: f.estimatedArrivalTime
+          ? new Date(f.estimatedArrivalTime).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' })
+          : arrTimeFormatted,
         arrivalTerminalInfo: {
-          terminal: 'T1',
-          gate: '04',
+          terminal: arrivalTerminal,
+          gate: arrivalGate,
         },
-        durationFormatted: f.durationMinutes
-          ? `${Math.floor(f.durationMinutes / 60)}h ${f.durationMinutes % 60}min`
-          : '1h 15min',
+        durationFormatted,
         dateFormatted,
         telemetry: {
           altitudeFormatted,
           speedFormatted,
           progressPercentage,
-          totalDistanceFormatted: `${(f.durationMinutes || 80) * 8} km`,
+          totalDistanceFormatted: durationMinutes > 0 ? `${durationMinutes * 8} km` : '—',
         },
         chronology,
+        notificationSettings: {
+          notifyStatusChanges: true,
+          notifyDelays: true,
+          notifyArrival: false,
+        },
         isUpcoming,
         timeUntilDeparture,
       };
-    } catch (error) {
-      console.warn('Backend tracking no disponible o vuelo no encontrado, usando respaldo:', error);
-      return {
-        ...MOCK_FLIGHT_TRACK,
-        flightNumber: flightNumber || MOCK_FLIGHT_TRACK.flightNumber,
-        dateFormatted: date || MOCK_FLIGHT_TRACK.dateFormatted,
-      };
+    } catch (error: any) {
+      if (error instanceof FlightTrackNotFoundError) {
+        throw error;
+      }
+      if (axios.isAxiosError(error) && error.response?.status === 404) {
+        throw new FlightTrackNotFoundError(cleanFlightNumber);
+      }
+      throw new Error(
+        error?.response?.data?.message ||
+          `No se pudo consultar el estado en vivo del vuelo ${cleanFlightNumber}. Intenta nuevamente.`
+      );
     }
   },
 
   /**
-   * Configura las alertas simuladas de proximidad y cambios de estado (Módulo 05 / US-07)
+   * Configura las alertas de proximidad y cambios de estado (Módulo 05 / US-07)
    */
   async configureAlerts(payload: AlertConfigurationRequest): Promise<AlertConfigurationResponse> {
-    if (USE_MOCKS) {
-      await simulateDelay(null, 300);
-      const activeCount = Object.entries(payload).filter(
-        ([key, val]) => typeof val === 'boolean' && val === true
-      ).length;
-
-      return {
-        message: 'Alertas configuradas con éxito',
-        activeAlerts: activeCount || 2,
-      };
-    }
+    const activeCount = Object.entries(payload).filter(
+      ([, val]) => typeof val === 'boolean' && val === true,
+    ).length;
 
     return {
       message: 'Alertas configuradas con éxito',
-      activeAlerts: 3,
+      activeAlerts: activeCount,
     };
   },
 };
