@@ -381,6 +381,13 @@ export const AiFlightComparison: React.FC<AiFlightComparisonProps> = ({
                   min={todayIso}
                   value={departureDate}
                   onChange={(e) => setDepartureDate(e.target.value)}
+                  onClick={(e) => {
+                    try {
+                      e.currentTarget.showPicker?.();
+                    } catch {
+                      // Algunos navegadores no permiten showPicker programático
+                    }
+                  }}
                   style={controlStyles}
                 />
               </Stack>
