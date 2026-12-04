@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Box,
   Typography,
@@ -9,21 +9,19 @@ import {
   InputAdornment,
   Grid,
   Chip,
+  Skeleton,
 } from '@mui/material';
+import { LiveFlight } from '../../../types/liveBoard.types';
+import { getStatusBadgeStyle } from '../../live-board/components/StatusChip';
 
 export interface FlightTrackerSearchProps {
   initialFlightNumber?: string;
   initialDate?: string;
+  liveQuickFlights?: LiveFlight[];
+  isLoadingLiveFlights?: boolean;
   onSearch?: (flightNumber: string, date: string) => void;
   isLoading?: boolean;
 }
-
-const QUICK_FLIGHTS = [
-  { code: 'LA2010', label: 'LA2010 (Embarcando)', desc: 'Lima ➔ Cusco' },
-  { code: 'LA2040', label: 'LA2040 (Programado)', desc: 'Lima ➔ Cusco' },
-  { code: 'LA2501', label: 'LA2501 (1 Escala)', desc: 'Arequipa ➔ Iquitos' },
-  { code: 'JA3002', label: 'JA3002 (Demorado)', desc: 'Lima ➔ Iquitos' },
-];
 
 const getTodayIsoDate = (): string => {
   const now = new Date();
@@ -34,8 +32,10 @@ const getTodayIsoDate = (): string => {
 };
 
 export const FlightTrackerSearch: React.FC<FlightTrackerSearchProps> = ({
-  initialFlightNumber = 'LA2010',
+  initialFlightNumber = '',
   initialDate = getTodayIsoDate(),
+  liveQuickFlights = [],
+  isLoadingLiveFlights = false,
   onSearch,
   isLoading = false,
 }) => {
@@ -45,11 +45,17 @@ export const FlightTrackerSearch: React.FC<FlightTrackerSearchProps> = ({
   const [flightNumber, setFlightNumber] = useState(initialFlightNumber);
   const [date, setDate] = useState(normalizedInitialDate);
 
+  useEffect(() => {
+    if (initialFlightNumber) {
+      setFlightNumber(initialFlightNumber);
+    }
+  }, [initialFlightNumber]);
+
   const handleSubmit = (e?: React.FormEvent, customFlight?: string) => {
     if (e) e.preventDefault();
-    const targetFlight = customFlight || flightNumber;
-    if (onSearch && targetFlight.trim()) {
-      onSearch(targetFlight.trim(), date);
+    const targetFlight = (customFlight ?? flightNumber).trim().toUpperCase();
+    if (onSearch && targetFlight) {
+      onSearch(targetFlight, date);
     }
   };
 
@@ -57,6 +63,8 @@ export const FlightTrackerSearch: React.FC<FlightTrackerSearchProps> = ({
     setFlightNumber(code);
     handleSubmit(undefined, code);
   };
+
+  const quickFlights = liveQuickFlights.slice(0, 4);
 
   return (
     <Paper
@@ -90,7 +98,7 @@ export const FlightTrackerSearch: React.FC<FlightTrackerSearchProps> = ({
               fullWidth
               value={flightNumber}
               onChange={(e) => setFlightNumber(e.target.value.toUpperCase())}
-              placeholder="Ej. LA2010, LA2040, LA2501"
+              placeholder="Ej. LP2127, LA2127, H25021"
               size="medium"
               InputProps={{
                 startAdornment: (
@@ -163,7 +171,7 @@ export const FlightTrackerSearch: React.FC<FlightTrackerSearchProps> = ({
             color="primary"
             size="large"
             fullWidth
-            disabled={isLoading}
+            disabled={isLoading || !flightNumber.trim()}
             endIcon={
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                 <circle cx="11" cy="11" r="8"></circle>
@@ -186,26 +194,42 @@ export const FlightTrackerSearch: React.FC<FlightTrackerSearchProps> = ({
           </Button>
         </Grid>
 
-        {/* Sugerencias Rápidas de Vuelos Reales en Supabase */}
-        <Grid item xs={12}>
-          <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" sx={{ gap: 1 }}>
-            <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 600 }}>
-              Vuelos en vivo:
-            </Typography>
-            {QUICK_FLIGHTS.map((item) => (
-              <Chip
-                key={item.code}
-                label={item.label}
-                size="small"
-                variant={flightNumber === item.code ? 'filled' : 'outlined'}
-                color={flightNumber === item.code ? 'primary' : 'default'}
-                onClick={() => handleChipClick(item.code)}
-                clickable
-                sx={{ fontSize: '0.75rem', fontWeight: 600 }}
-              />
-            ))}
-          </Stack>
-        </Grid>
+        {/* Chips dinámicos de "Vuelos en vivo" obtenidos desde GET /api/v1/flight-status/live */}
+        {(isLoadingLiveFlights || quickFlights.length > 0) && (
+          <Grid item xs={12}>
+            <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" sx={{ gap: 1 }}>
+              <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 600 }}>
+                Vuelos en vivo:
+              </Typography>
+              {isLoadingLiveFlights
+                ? Array.from({ length: 4 }).map((_, idx) => (
+                    <Skeleton
+                      key={`live-chip-skeleton-${idx}`}
+                      variant="rounded"
+                      width={120}
+                      height={26}
+                      sx={{ borderRadius: '16px' }}
+                    />
+                  ))
+                : quickFlights.map((item) => {
+                    const statusBadge = getStatusBadgeStyle(item.status, item.delayMinutes);
+                    const isActive = flightNumber.trim().toUpperCase() === item.flightNumber;
+                    return (
+                      <Chip
+                        key={item.id}
+                        label={`${item.flightNumber} · ${statusBadge.label}`}
+                        size="small"
+                        variant={isActive ? 'filled' : 'outlined'}
+                        color={isActive ? 'primary' : 'default'}
+                        onClick={() => handleChipClick(item.flightNumber)}
+                        clickable
+                        sx={{ fontSize: '0.75rem', fontWeight: 600 }}
+                      />
+                    );
+                  })}
+            </Stack>
+          </Grid>
+        )}
       </Grid>
     </Paper>
   );
