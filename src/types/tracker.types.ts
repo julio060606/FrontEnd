@@ -10,12 +10,19 @@ export type FlightStatusType =
   | 'DELAYED'
   | 'CANCELLED';
 
+export type FlightChronologyEventStatus =
+  | 'completed'
+  | 'current'
+  | 'upcoming'
+  | 'delayed'
+  | 'cancelled';
+
 export interface FlightChronologyEvent {
   id: string;
   time: string;
   title: string;
   description: string;
-  status: 'completed' | 'current' | 'upcoming';
+  status: FlightChronologyEventStatus;
 }
 
 export interface FlightAirportTerminalInfo {
