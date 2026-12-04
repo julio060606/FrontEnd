@@ -1,16 +1,22 @@
 export type LiveBoardType = 'DEPARTURES' | 'ARRIVALS';
 
 export type LiveFlightStatus =
+  | 'ON_TIME'
   | 'SCHEDULED'
   | 'BOARDING'
+  | 'DEPARTED'
+  | 'IN_FLIGHT'
   | 'DELAYED'
-  | 'CANCELLED'
-  | 'LANDED';
+  | 'LANDED'
+  | 'CANCELLED';
 
 export interface LiveFlight {
   id: string;
   flightNumber: string;
   airline: string;
+  airlineCode?: string;
+  originIata?: string;
+  destinationIata?: string;
   locationLabel: string;
   scheduledTime: string;
   estimatedTime: string;
