@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
@@ -30,6 +30,24 @@ export const LoginForm: React.FC<LoginFormProps> = ({
 }) => {
   const [showPassword, setShowPassword] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [infoMessage, setInfoMessage] = useState<string | null>(null);
+
+  // Estado para el Paso 2: Verificación 2FA por correo (Brevo OTP)
+  const [challengeToken, setChallengeToken] = useState<string | null>(null);
+  const [maskedEmail, setMaskedEmail] = useState<string>("");
+  const [rememberMeChoice, setRememberMeChoice] = useState<boolean>(false);
+  const [otpCode, setOtpCode] = useState<string>("");
+  const [isVerifyingOtp, setIsVerifyingOtp] = useState<boolean>(false);
+  const [isResendingOtp, setIsResendingOtp] = useState<boolean>(false);
+  const [resendCooldown, setResendCooldown] = useState<number>(0);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = setInterval(() => {
+      setResendCooldown((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [resendCooldown]);
 
   const {
     control,
@@ -48,7 +66,22 @@ export const LoginForm: React.FC<LoginFormProps> = ({
   const onSubmit = async (data: LoginFormValues) => {
     try {
       setErrorMessage(null);
+      setInfoMessage(null);
       const authData = await authService.login(data);
+
+      if (authData.requiresTwoFactor && authData.challengeToken) {
+        setChallengeToken(authData.challengeToken);
+        setMaskedEmail(authData.maskedEmail || data.email);
+        setRememberMeChoice(data.rememberMe);
+        setOtpCode("");
+        setResendCooldown(30);
+        setInfoMessage(
+          authData.message ||
+            `Enviamos un código de 6 dígitos a ${authData.maskedEmail || data.email}.`
+        );
+        return;
+      }
+
       onSuccess?.(authData);
     } catch (err: unknown) {
       if (err instanceof Error) {
@@ -59,6 +92,180 @@ export const LoginForm: React.FC<LoginFormProps> = ({
     }
   };
 
+  const handleVerifyOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!challengeToken) return;
+
+    const cleanCode = otpCode.replace(/\D/g, "");
+    if (cleanCode.length !== 6) {
+      setErrorMessage("Ingresa el código completo de 6 dígitos.");
+      return;
+    }
+
+    try {
+      setIsVerifyingOtp(true);
+      setErrorMessage(null);
+      const verifiedAuth = await authService.verifyTwoFactor(
+        challengeToken,
+        cleanCode,
+        rememberMeChoice
+      );
+      onSuccess?.(verifiedAuth);
+    } catch (err: unknown) {
+      if (err instanceof Error) {
+        setErrorMessage(err.message);
+      } else {
+        setErrorMessage("No se pudo verificar el código.");
+      }
+    } finally {
+      setIsVerifyingOtp(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    if (!challengeToken || resendCooldown > 0) return;
+    try {
+      setIsResendingOtp(true);
+      setErrorMessage(null);
+      const res = await authService.resendTwoFactor(challengeToken);
+      setInfoMessage(res.message);
+      setResendCooldown(30);
+    } catch (err: unknown) {
+      if (err instanceof Error) {
+        setErrorMessage(err.message);
+      } else {
+        setErrorMessage("Error al reenviar el código.");
+      }
+    } finally {
+      setIsResendingOtp(false);
+    }
+  };
+
+  const handleBackToCredentials = () => {
+    setChallengeToken(null);
+    setOtpCode("");
+    setErrorMessage(null);
+    setInfoMessage(null);
+  };
+
+  // Vista Paso 2: Verificación 2FA con código OTP
+  if (challengeToken) {
+    return (
+      <Box
+        component="form"
+        onSubmit={handleVerifyOtp}
+        noValidate
+        sx={{ width: "100%" }}
+      >
+        <Stack spacing={2}>
+          {infoMessage && (
+            <Alert severity="info" sx={{ borderRadius: 1.5, fontSize: "0.85rem" }}>
+              {infoMessage}
+            </Alert>
+          )}
+
+          {errorMessage && (
+            <Alert severity="error" sx={{ borderRadius: 1.5, fontSize: "0.85rem" }}>
+              {errorMessage}
+            </Alert>
+          )}
+
+          <Stack spacing={0.75}>
+            <Typography
+              variant="caption"
+              sx={{
+                color: "text.secondary",
+                fontWeight: 600,
+                fontSize: "0.8125rem",
+              }}
+            >
+              Código de verificación (enviado a {maskedEmail})
+            </Typography>
+            <TextField
+              fullWidth
+              value={otpCode}
+              onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+              placeholder="000000"
+              inputProps={{
+                inputMode: "numeric",
+                maxLength: 6,
+                style: {
+                  textAlign: "center",
+                  letterSpacing: "0.5em",
+                  fontSize: "1.25rem",
+                  fontWeight: 700,
+                },
+              }}
+              autoComplete="one-time-code"
+              autoFocus
+              disabled={isVerifyingOtp}
+              size="small"
+            />
+          </Stack>
+
+          <Button
+            type="submit"
+            variant="contained"
+            color="primary"
+            size="large"
+            fullWidth
+            disabled={isVerifyingOtp || otpCode.length !== 6}
+            sx={{
+              py: 1.1,
+              fontSize: "1rem",
+              fontWeight: 700,
+              borderRadius: 1,
+            }}
+          >
+            {isVerifyingOtp ? (
+              <CircularProgress size={24} sx={{ color: "#FFFFFF" }} />
+            ) : (
+              "Verificar e ingresar"
+            )}
+          </Button>
+
+          <Stack direction="row" justifyContent="space-between" alignItems="center">
+            <Link
+              component="button"
+              type="button"
+              underline="hover"
+              onClick={handleBackToCredentials}
+              sx={{
+                color: "text.secondary",
+                fontSize: "0.8125rem",
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              ← Cambiar cuenta
+            </Link>
+
+            <Link
+              component="button"
+              type="button"
+              underline="hover"
+              disabled={isResendingOtp || resendCooldown > 0}
+              onClick={handleResendOtp}
+              sx={{
+                color: resendCooldown > 0 ? "text.disabled" : "primary.main",
+                fontSize: "0.8125rem",
+                fontWeight: 600,
+                cursor: resendCooldown > 0 ? "default" : "pointer",
+              }}
+            >
+              {resendCooldown > 0
+                ? `Reenviar en ${resendCooldown}s`
+                : isResendingOtp
+                ? "Enviando..."
+                : "Reenviar código"}
+            </Link>
+          </Stack>
+        </Stack>
+      </Box>
+    );
+  }
+
+  // Vista Paso 1: Credenciales de Inicio de Sesión
   return (
     <Box
       component="form"
@@ -67,7 +274,6 @@ export const LoginForm: React.FC<LoginFormProps> = ({
       sx={{ width: "100%" }}
     >
       <Stack spacing={1.75}>
-        {/* Error Alert Banner */}
         {errorMessage && (
           <Alert
             severity="error"

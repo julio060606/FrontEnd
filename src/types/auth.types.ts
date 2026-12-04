@@ -14,6 +14,10 @@ export interface AuthResponse {
   tokenType: string;
   expiresIn: number;
   user: UserProfile;
+  requiresTwoFactor?: boolean;
+  challengeToken?: string;
+  maskedEmail?: string;
+  message?: string;
 }
 
 export interface AuthError {
