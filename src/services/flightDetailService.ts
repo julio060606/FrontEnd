@@ -4,6 +4,64 @@ import { MOCK_FLIGHT_DETAIL } from '../mocks/flightDetailMocks';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080/api/v1';
 
+export interface AirlineBookingUrlParams {
+  airlineCode?: string;
+  airlineName?: string;
+  originIata?: string;
+  destinationIata?: string;
+  departureDate?: string;
+}
+
+/**
+ * Resuelve la URL oficial de reserva de la aerolínea (local o Duffel API)
+ * intentando prellenar origen, destino y fecha cuando la aerolínea lo soporta.
+ * Para Duffel Airways (ZZ) o aerolíneas no mapeadas, redirige a Google Flights.
+ */
+export const resolveAirlineBookingUrl = ({
+  airlineCode,
+  airlineName,
+  originIata,
+  destinationIata,
+  departureDate,
+}: AirlineBookingUrlParams): string => {
+  const code = (airlineCode || '').trim().toUpperCase();
+  const name = (airlineName || '').trim().toLowerCase();
+  const origin = encodeURIComponent((originIata || 'LIM').trim().toUpperCase());
+  const destination = encodeURIComponent((destinationIata || 'CUZ').trim().toUpperCase());
+  const date = encodeURIComponent(
+    departureDate && /^\d{4}-\d{2}-\d{2}$/.test(departureDate.trim())
+      ? departureDate.trim()
+      : new Date().toISOString().split('T')[0]
+  );
+
+  if (code === 'AA' || name.includes('american airlines')) {
+    return 'https://www.aa.com/booking/find-flights';
+  }
+
+  if (code === 'BA' || name.includes('british airways')) {
+    return 'https://www.britishairways.com/travel/home/public/es_pe/';
+  }
+
+  if (code === 'IB' || name.includes('iberia')) {
+    return 'https://www.iberia.com/pe/';
+  }
+
+  if (code === 'LA' || name.includes('latam')) {
+    return `https://www.latamairlines.com/pe/es/ofertas-vuelos?origin=${origin}&destination=${destination}&outbound=${date}&adt=1&trip=OW`;
+  }
+
+  if (code === 'H2' || code === 'H8' || name.includes('sky')) {
+    return 'https://www.skyairline.com/peru';
+  }
+
+  if (code === 'JA' || name.includes('jetsmart')) {
+    return 'https://jetsmart.com/pe/es/';
+  }
+
+  // ZZ (Duffel Airways) o cualquier otra aerolínea desconocida -> Google Flights prellenado
+  return `https://www.google.com/travel/flights?q=Flights+from+${origin}+to+${destination}+on+${date}`;
+};
+
 export const flightDetailService = {
   /**
    * Obtiene los detalles completos de un vuelo real desde Spring Boot por su UUID o número de vuelo
@@ -131,11 +189,18 @@ export const flightDetailService = {
             totalPrice: total,
             currency: f.currency || 'USD',
           },
-          externalBookingUrl: f.airline?.name?.toLowerCase().includes('latam')
-            ? 'https://www.latamairlines.com'
-            : f.airline?.name?.toLowerCase().includes('sky')
-            ? 'https://www.skyairline.com'
-            : 'https://www.jetsmart.com',
+          externalBookingUrl: resolveAirlineBookingUrl({
+            airlineCode: f.airline?.iataCode || f.airline?.code,
+            airlineName: f.airline?.name,
+            originIata: f.origin?.iataCode,
+            destinationIata: f.destination?.iataCode,
+            departureDate:
+              typeof f.departureTime === 'string' && /^\d{4}-\d{2}-\d{2}/.test(f.departureTime)
+                ? f.departureTime.slice(0, 10)
+                : !isNaN(depDate.getTime())
+                ? depDate.toISOString().split('T')[0]
+                : undefined,
+          }),
           alternatives: alternatives.length > 0 ? alternatives : MOCK_FLIGHT_DETAIL.alternatives,
         };
       }

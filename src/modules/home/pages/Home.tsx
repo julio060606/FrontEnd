@@ -8,13 +8,11 @@ import PromoBanner from '../components/PromoBanner';
 import { homeService } from '../../../services/homeService';
 import { flightService } from '../../../services/flightService';
 import { PopularDestination, AiComparisonScenario } from '../../../types/home.types';
-import { searchFlightsMock } from '../../flights/services/flight.service.mock';
 import { FlightSearchFormData } from '../../../types/flight.types';
 
 export const Home: React.FC = () => {
   const navigate = useNavigate();
   const [destinations, setDestinations] = useState<PopularDestination[]>([]);
-  const [aiScenario, setAiScenario] = useState<AiComparisonScenario | undefined>(undefined);
   const [isLoadingDestinations, setIsLoadingDestinations] = useState<boolean>(true);
   const originInputRef = useRef<HTMLInputElement>(null);
 
@@ -24,14 +22,10 @@ export const Home: React.FC = () => {
     const loadHomeData = async () => {
       try {
         setIsLoadingDestinations(true);
-        const [destinationsData, aiData] = await Promise.all([
-          homeService.getPopularDestinations(),
-          homeService.getAiComparisonScenario(),
-        ]);
+        const destinationsData = await homeService.getPopularDestinations();
 
         if (isMounted) {
           setDestinations(destinationsData);
-          setAiScenario(aiData);
         }
       } catch (error) {
         console.error('Error al cargar datos de la pantalla de inicio:', error);
@@ -74,11 +68,7 @@ export const Home: React.FC = () => {
         tripType: formData.tripType,
       });
 
-      // Ejecución del mock de búsqueda de US04
-      const vuelosSimulados = await searchFlightsMock(formData);
-      console.log('✈️ Vuelos encontrados de forma simulada (Mock US04):', vuelosSimulados);
-
-      // Redirección a la pantalla de resultados
+      // Redirección a la pantalla de resultados (SearchResultsPage consulta GET /api/v1/flights/search)
       navigate('/flights');
     } catch (error) {
       console.error('Error al procesar búsqueda de vuelos:', error);
@@ -126,10 +116,7 @@ export const Home: React.FC = () => {
         />
 
         {/* 3. Escenario y Comparador Asistido por IA */}
-        <AiFlightComparison
-          scenario={aiScenario}
-          onCompareClick={handleCompareClick}
-        />
+        <AiFlightComparison onCompareClick={handleCompareClick} />
 
         {/* 4. Flyer de conversión hacia el buscador */}
         <PromoBanner onBannerActionClick={handlePromoSearch} />
