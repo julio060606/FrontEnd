@@ -1,4 +1,6 @@
-import { Box, Container, Typography } from '@mui/material';
+import { Box, Button, Container, Typography } from '@mui/material';
+import { Link } from 'react-router-dom';
+import { BookOpen } from 'lucide-react';
 import { keyframes } from '@mui/material/styles';
 import type { RefObject } from 'react';
 import FlightSearchForm from '../../flights/components/FlightSearchForm';
@@ -126,6 +128,10 @@ export const HeroSection = ({ onSearch, originInputRef }: HeroSectionProps) => {
           }}
         >
           <FlightSearchForm onSearchSubmit={onSearch} originInputRef={originInputRef} />
+          <Button component={Link} to="/guia" startIcon={<BookOpen size={17} />}
+            sx={{ mt: 1.5, px: 2, bgcolor: 'background.paper', color: 'secondary.main', '&:hover': { bgcolor: 'primary.light' } }}>
+            Cómo comprar mi pasaje
+          </Button>
         </Box>
       </Container>
     </Box>

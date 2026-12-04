@@ -51,6 +51,7 @@ const navItems = [
   { label: 'Buscar vuelos', to: '/flights' },
   { label: 'Comparar vuelos', to: '/compare' },
   { label: 'Live Tracker', to: '/tracker' },
+  { label: 'Guía de compra', to: '/guia' },
 ];
 
 export const Header = ({ onLoginClick }: HeaderProps) => {

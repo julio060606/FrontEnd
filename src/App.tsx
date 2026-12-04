@@ -12,6 +12,7 @@ import FlightDetailPage from './modules/flights/pages/FlightDetailPage';
 import CompareFlightsPage from './modules/compare/pages/CompareFlightsPage';
 import FlightTrackerPage from './modules/tracker/pages/FlightTrackerPage';
 import LoginPage, { RegisterPage, ForgotPasswordPage } from './modules/auth';
+const PurchaseGuide = React.lazy(() => import('./modules/guide/PurchaseGuide'));
 
 // Inicialización de React Query Client
 const queryClient = new QueryClient({
@@ -34,6 +35,11 @@ export const App: React.FC = () => {
             <Route element={<MainLayout />}>
             {/* 1. Página Principal (Hero, Buscador, Destinos, Banner IA) */}
             <Route path="/" element={<Home />} />
+            <Route path="/guia" element={
+              <React.Suspense fallback={<p role="status">Cargando la guía de compra…</p>}>
+                <PurchaseGuide />
+              </React.Suspense>
+            } />
 
             {/* 2. Búsqueda y Resultados de Vuelos */}
             <Route path="/flights" element={<SearchResultsPage />} />
