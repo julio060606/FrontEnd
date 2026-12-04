@@ -25,14 +25,25 @@ const QUICK_FLIGHTS = [
   { code: 'JA3002', label: 'JA3002 (Demorado)', desc: 'Lima ➔ Iquitos' },
 ];
 
+const getTodayIsoDate = (): string => {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
 export const FlightTrackerSearch: React.FC<FlightTrackerSearchProps> = ({
   initialFlightNumber = 'LA2010',
-  initialDate = new Date().toLocaleDateString('es-PE', { day: '2-digit', month: 'short', year: 'numeric' }),
+  initialDate = getTodayIsoDate(),
   onSearch,
   isLoading = false,
 }) => {
+  const normalizedInitialDate = /^\d{4}-\d{2}-\d{2}$/.test(initialDate)
+    ? initialDate
+    : getTodayIsoDate();
   const [flightNumber, setFlightNumber] = useState(initialFlightNumber);
-  const [date, setDate] = useState(initialDate);
+  const [date, setDate] = useState(normalizedInitialDate);
 
   const handleSubmit = (e?: React.FormEvent, customFlight?: string) => {
     if (e) e.preventDefault();
@@ -66,10 +77,16 @@ export const FlightTrackerSearch: React.FC<FlightTrackerSearchProps> = ({
         {/* Campo Número de Vuelo */}
         <Grid item xs={12} sm={5} md={5}>
           <Stack spacing={1}>
-            <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 600, fontSize: '0.75rem' }}>
+            <Typography
+              component="label"
+              htmlFor="tracker-flight-number"
+              variant="caption"
+              sx={{ color: 'text.secondary', fontWeight: 600, fontSize: '0.75rem' }}
+            >
               Número de vuelo
             </Typography>
             <TextField
+              id="tracker-flight-number"
               fullWidth
               value={flightNumber}
               onChange={(e) => setFlightNumber(e.target.value.toUpperCase())}
@@ -94,14 +111,20 @@ export const FlightTrackerSearch: React.FC<FlightTrackerSearchProps> = ({
         {/* Campo Fecha */}
         <Grid item xs={12} sm={4} md={4}>
           <Stack spacing={1}>
-            <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 600, fontSize: '0.75rem' }}>
+            <Typography
+              component="label"
+              htmlFor="tracker-flight-date"
+              variant="caption"
+              sx={{ color: 'text.secondary', fontWeight: 600, fontSize: '0.75rem' }}
+            >
               Fecha
             </Typography>
             <TextField
+              id="tracker-flight-date"
+              type="date"
               fullWidth
               value={date}
               onChange={(e) => setDate(e.target.value)}
-              placeholder="Fecha del vuelo"
               size="medium"
               InputProps={{
                 startAdornment: (
