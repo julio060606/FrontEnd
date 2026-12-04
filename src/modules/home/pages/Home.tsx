@@ -8,7 +8,6 @@ import PromoBanner from '../components/PromoBanner';
 import { homeService } from '../../../services/homeService';
 import { flightService } from '../../../services/flightService';
 import { PopularDestination, AiComparisonScenario } from '../../../types/home.types';
-import { searchFlightsMock } from '../../flights/services/flight.service.mock';
 import { FlightSearchFormData } from '../../../types/flight.types';
 
 export const Home: React.FC = () => {
@@ -74,11 +73,7 @@ export const Home: React.FC = () => {
         tripType: formData.tripType,
       });
 
-      // Ejecución del mock de búsqueda de US04
-      const vuelosSimulados = await searchFlightsMock(formData);
-      console.log('✈️ Vuelos encontrados de forma simulada (Mock US04):', vuelosSimulados);
-
-      // Redirección a la pantalla de resultados
+      // Redirección a la pantalla de resultados (SearchResultsPage consulta GET /api/v1/flights/search)
       navigate('/flights');
     } catch (error) {
       console.error('Error al procesar búsqueda de vuelos:', error);
