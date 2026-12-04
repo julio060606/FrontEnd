@@ -1,17 +1,31 @@
 import React from 'react';
 import {
+  Alert,
   Box,
   Typography,
-  Stack,
   Paper,
 } from '@mui/material';
-import { FlightChronologyEvent } from '../../../types/tracker.types';
+import {
+  FlightChronologyEvent,
+  FlightStatusType,
+} from '../../../types/tracker.types';
 
 export interface FlightChronologyProps {
   events: FlightChronologyEvent[];
+  flightStatus?: FlightStatusType;
 }
 
-export const FlightChronology: React.FC<FlightChronologyProps> = ({ events }) => {
+export const FlightChronology: React.FC<FlightChronologyProps> = ({
+  events,
+  flightStatus,
+}) => {
+  if (!events || events.length === 0) {
+    return null;
+  }
+
+  const isCancelledFlight =
+    flightStatus === 'CANCELLED' || events.every((event) => event.status === 'cancelled');
+
   return (
     <Paper
       elevation={0}
@@ -30,17 +44,55 @@ export const FlightChronology: React.FC<FlightChronologyProps> = ({ events }) =>
           fontWeight: 800,
           fontSize: '18px',
           fontFamily: 'Inter',
-          mb: 3,
+          mb: isCancelledFlight ? 2 : 3,
         }}
       >
         Historial y Cronología del Vuelo
       </Typography>
 
+      {isCancelledFlight && (
+        <Alert
+          severity="error"
+          sx={{
+            mb: 3,
+            borderRadius: 2,
+            fontWeight: 600,
+          }}
+        >
+          Este vuelo se encuentra cancelado. Los horarios programados quedan sin efecto.
+        </Alert>
+      )}
+
       <Box sx={{ width: '100%', display: 'flex', flexDirection: 'column' }}>
         {events.map((event, index) => {
           const isLast = index === events.length - 1;
           const isCurrent = event.status === 'current';
+          const isDelayed = event.status === 'delayed';
+          const isCancelled = event.status === 'cancelled';
           const isUpcoming = event.status === 'upcoming';
+          const isHighlighted = isCurrent || isDelayed || isCancelled;
+
+          const timeColor = isCancelled
+            ? '#DC2626'
+            : isDelayed
+            ? '#D97706'
+            : isCurrent
+            ? '#10B981'
+            : isUpcoming
+            ? '#9E9490'
+            : '#6B615E';
+
+          const titleColor = isCancelled
+            ? '#B91C1C'
+            : isDelayed
+            ? '#B45309'
+            : isCurrent
+            ? '#10B981'
+            : isUpcoming
+            ? '#9E9490'
+            : '#1B2A4A';
+
+          const lineColor = isCancelled ? '#FECACA' : '#E2DBD7';
 
           return (
             <Box
@@ -57,8 +109,9 @@ export const FlightChronology: React.FC<FlightChronologyProps> = ({ events }) =>
                   sx={{
                     fontSize: '14px',
                     fontFamily: 'Inter',
-                    fontWeight: isCurrent ? 700 : isUpcoming ? 500 : 600,
-                    color: isCurrent ? '#10B981' : isUpcoming ? '#9E9490' : '#6B615E',
+                    fontWeight: isHighlighted ? 700 : isUpcoming ? 500 : 600,
+                    color: timeColor,
+                    textDecoration: isCancelled ? 'line-through' : 'none',
                   }}
                 >
                   {event.time}
@@ -86,7 +139,7 @@ export const FlightChronology: React.FC<FlightChronologyProps> = ({ events }) =>
                       left: '50%',
                       transform: 'translateX(-50%)',
                       width: '2px',
-                      bgcolor: '#E2DBD7',
+                      bgcolor: lineColor,
                       zIndex: 1,
                     }}
                   />
@@ -95,14 +148,34 @@ export const FlightChronology: React.FC<FlightChronologyProps> = ({ events }) =>
                 {/* Nodo / Bullet */}
                 <Box
                   sx={{
-                    mt: isCurrent ? '2px' : '4px',
+                    mt: isHighlighted ? '2px' : '4px',
                     zIndex: 2,
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
                   }}
                 >
-                  {isCurrent ? (
+                  {isCancelled ? (
+                    <Box
+                      sx={{
+                        width: 14,
+                        height: 14,
+                        bgcolor: '#DC2626',
+                        borderRadius: '50%',
+                        boxShadow: '0 0 0 4px #FEE2E2',
+                      }}
+                    />
+                  ) : isDelayed ? (
+                    <Box
+                      sx={{
+                        width: 14,
+                        height: 14,
+                        bgcolor: '#D97706',
+                        borderRadius: '50%',
+                        boxShadow: '0 0 0 4px #FEF3C7',
+                      }}
+                    />
+                  ) : isCurrent ? (
                     <Box
                       sx={{
                         width: 14,
@@ -146,8 +219,8 @@ export const FlightChronology: React.FC<FlightChronologyProps> = ({ events }) =>
                   sx={{
                     fontSize: '14px',
                     fontFamily: 'Inter',
-                    fontWeight: isCurrent ? 700 : isUpcoming ? 500 : 600,
-                    color: isCurrent ? '#10B981' : isUpcoming ? '#9E9490' : '#1B2A4A',
+                    fontWeight: isHighlighted ? 700 : isUpcoming ? 500 : 600,
+                    color: titleColor,
                     lineHeight: 1.3,
                   }}
                 >
@@ -158,7 +231,7 @@ export const FlightChronology: React.FC<FlightChronologyProps> = ({ events }) =>
                     fontSize: '13px',
                     fontFamily: 'Inter',
                     fontWeight: 400,
-                    color: isUpcoming ? '#9E9490' : '#6B615E',
+                    color: isCancelled ? '#991B1B' : isUpcoming ? '#9E9490' : '#6B615E',
                     lineHeight: 1.45,
                     mt: 0.5,
                   }}
