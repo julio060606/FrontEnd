@@ -18,6 +18,18 @@ export const loginSchema = z.object({
 export type LoginFormValues = z.infer<typeof loginSchema>;
 
 /**
+ * Esquema de validación para código OTP de 6 dígitos (2FA)
+ */
+export const verifyOtpSchema = z.object({
+  code: z
+    .string()
+    .min(1, 'Ingrese el código de verificación')
+    .regex(/^\d{6}$/, 'El código debe tener exactamente 6 dígitos numéricos'),
+});
+
+export type VerifyOtpFormValues = z.infer<typeof verifyOtpSchema>;
+
+/**
  * Esquema de validación para Registro de Nuevo Usuario
  */
 export const registerSchema = z
@@ -59,16 +71,20 @@ export const forgotPasswordSchema = z.object({
   email: z
     .string()
     .min(1, 'El correo electrónico es obligatorio')
-    .email('Ingrese un correo electrónico válido donde recibir las instrucciones'),
+    .email('Ingrese un correo electrónico válido donde recibir el código'),
 });
 
 export type ForgotPasswordFormValues = z.infer<typeof forgotPasswordSchema>;
 
 /**
- * Esquema de validación para Reseteo de Contraseña
+ * Esquema de validación para Reseteo de Contraseña con código OTP
  */
 export const resetPasswordSchema = z
   .object({
+    code: z
+      .string()
+      .min(1, 'El código de verificación es obligatorio')
+      .regex(/^\d{6}$/, 'El código debe tener exactamente 6 dígitos numéricos'),
     password: z
       .string()
       .min(8, 'La nueva contraseña debe tener mínimo 8 caracteres')
@@ -82,4 +98,3 @@ export const resetPasswordSchema = z
   });
 
 export type ResetPasswordFormValues = z.infer<typeof resetPasswordSchema>;
-

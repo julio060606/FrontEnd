@@ -85,8 +85,8 @@ export const ForgotPasswordPage: React.FC = () => {
                 }}
               >
                 {isSubmitted
-                  ? "Revisa tu bandeja de entrada o spam. Sigue las instrucciones del correo para restablecer tu contraseña."
-                  : "Ingresa tu correo electrónico y te enviaremos un enlace seguro para restablecer tu acceso."}
+                  ? "¡Tu contraseña ha sido restablecida con éxito! Ya puedes iniciar sesión con tu nueva clave."
+                  : "Ingresa tu correo electrónico y te enviaremos un código de verificación de 6 dígitos para restablecer tu acceso."}
               </Typography>
             </Stack>
 
